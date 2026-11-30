@@ -375,7 +375,18 @@ class TestCharts(unittest.TestCase):
                 self.assertEqual(sum(n for _, n in parts), s["DEMAND"], f"{win} {cut} {k}")
                 self.assertTrue(all(n >= 0 for _, n in parts))
         with self.assertRaises(ValueError):           # parts larger than demand are refused
-            charts.outcome_parts({"DEMAND": 10, "COMPLETED": 8, "CADF": 2, "CBDF": 1})
+            charts.outcome_parts({"DEMAND": 10, "ALLOCATED": 10, "COMPLETED": 8, "CADF": 2,
+                                  "CBDF": 1})
+
+    def test_each_outcome_part_matches_its_own_definition(self):
+        # blind check F1: a residual must not carry a narrower label than it holds
+        import charts
+        parts = dict(charts.outcome_parts({"DEMAND": 100, "ALLOCATED": 80, "COMPLETED": 50,
+                                           "CADF": 20, "CBDF": 15}))
+        self.assertEqual(parts["Completed"], 50)
+        self.assertEqual(parts["Allocated, not yet closed"], 10)        # 80 - 50 - 20
+        self.assertEqual(parts["No driver, not cancelled"], 5)          # 100 - 80 - 15
+        self.assertEqual(sum(parts.values()), 100)
 
     def test_blank_is_a_gap_not_zero(self):
         import charts

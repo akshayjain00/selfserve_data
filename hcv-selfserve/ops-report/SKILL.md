@@ -138,6 +138,9 @@ Windows (period math copied from the reference pipeline's `Periods`):
 | Pull every export of a run close together | A run whose exports were hours apart shipped a false allocation-time deterioration (D-028). Percentiles are now blanked below 95% acceptance-time coverage, and the installer warns. |
 | Week and month comparisons of DAP, demand per DAP and rain use the same days on both sides | A window missing its newest day was being set against a full one (D-029). |
 | Blank is not zero | A cell with no denominator renders empty. `build_report.py` refuses to write a page containing `None` or `nan`. |
+| Charts read the cube, never typed values; a restyle moves no number | `charts.py` draws inline SVG + HTML from `metrics.Cube` and formats with `build_report.fmt`, no JavaScript (D-030). After any presentation change run `python3 check_cells.py <before.html> <after.html>`: every table cell must be IDENTICAL. Then `python3 check_render.py <page>`: no overflow at 390px / 1280px, bar segments within 2.5px of their share, no clipped labels. |
+| A chart segment is labelled by its own definition, never as a residual | Blind check F1 (D-031): a leftover labelled "allocated, not closed" also held orders with no driver. `charts.outcome_parts` builds every part from its definition; a test pins each one. |
+| No green, red or orange as a chart category | On this page they mean a good or bad change (blind check F3). |
 | Order-type and city keys carry no spaces in the exports | The mid-size capture path rebuilds a result from 4 KB chunks; codes keep that exact. |
 
 Next phases are in [docs/ROADMAP.md](docs/ROADMAP.md). Not built yet: the driver decomposition

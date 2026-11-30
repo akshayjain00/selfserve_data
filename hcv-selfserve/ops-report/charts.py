@@ -19,10 +19,11 @@ import math
 
 from metrics import META, UNUSUAL_TOL
 
-# Categorical slots 1-3 of the dataviz reference palette, validated on #fff
-# (aqua is 2.82:1, so every chart has a legend and a table twin).
-C_THIS, C_CADF, C_CBDF = "#2a78d6", "#eb6834", "#1baf7a"
-C_BASE, C_OPEN = "#9a988f", "#d6d4cc"
+# Dataviz reference hues blue / magenta / violet, an order validated on #fff
+# (magenta is 2.69:1, so the bars carry a legend and the tables beside them).
+# No green, red or orange: on this page those mean a good or bad change.
+C_THIS, C_CADF, C_CBDF = "#2a78d6", "#e87ba4", "#6250d6"
+C_BASE, C_OPEN, C_NODRV = "#9a988f", "#bdbab0", "#e2e0d8"
 
 SPARK_KEYS = ["demand", "alloc_pct", "ff_pct", "eff_pct", "cadf_pct", "cbdf_pct",
               "revenue", "aov", "dap", "alloc_p50", "alloc_p90"]
@@ -143,7 +144,8 @@ def _run_phrase(run) -> str:
 # --------------------------------------------------------------------------
 
 
-def _panel(key, cur, base, days, base_days, flags, labels_x, band_labels) -> str:
+def _panel(key, cur, base, days, base_days, flags, labels_x, band_labels,
+           base_flagged=frozenset(), provisional="") -> str:
     br = _br()
     vals = [v for v in cur + base if v is not None]
     if not vals:
@@ -159,10 +161,16 @@ def _panel(key, cur, base, days, base_days, flags, labels_x, band_labels) -> str
     for i, d in enumerate(days):
         tip = f"{_day(d).strftime('%a %d %b')}: {br.fmt(key, cur[i]) or 'no data'}"
         if i < len(base_days):
+            if flags[i]:
+                tip += " (unusual-demand day)"
             tip += (f" · last month ({_day(base_days[i]).strftime('%a %d %b')}): "
                     f"{br.fmt(key, base[i]) or 'no data'}")
-        if flags[i]:
-            tip += " · unusual-demand day"
+            if base_days[i] in base_flagged:
+                tip += " (unusual-demand day)"
+        elif flags[i]:
+            tip += " (unusual-demand day)"
+        if i == n - 1 and provisional:
+            tip += f" · {provisional}"
         hits.append(f'<rect class="hit" x="{i / n * 1000:.1f}" y="0" width="{1000 / n:.1f}" '
                     f'height="100"><title>{br.e(tip)}</title></rect>')
     body = (_bands(flags) + grid + _line(line_path(base + [None] * (n - len(base)), lo, hi),
@@ -170,7 +178,8 @@ def _panel(key, cur, base, days, base_days, flags, labels_x, band_labels) -> str
             + _line(line_path(cur, lo, hi), C_THIS) + "".join(hits))
     yl = "".join(f'<span style="top:{_y(t, lo, hi):.2f}%">{br.e(br.fmt(key, t))}</span>'
                  for t in ticks)
-    bl = "".join(f'<span style="left:{left:.2f}%">{br.e(t)}</span>' for left, t in band_labels)
+    bl = "".join(f'<span style="left:{left:.2f}%;transform:none;padding-left:3px">'
+                 f'{br.e(t)}</span>' for left, t in band_labels)
     xl = "".join(f'<span style="left:{left:.2f}%">{br.e(t)}</span>' for left, t in labels_x)
     _, label, basis, _, _ = META[key]
     return (f'<div class="panel"><div class="ptitle">{br.e(label)}'
@@ -187,10 +196,11 @@ def month_trend(cube) -> str:
     days, base_days = cube.dates("MTD"), cube.dates("LMTD")
     cells = {d: cube.cell(f"DAY|{d}") for d in days + base_days}
     flagged = {d for d, _ in cube.unusual_days(days)}
+    base_flagged = {d for d, _ in cube.unusual_days(base_days)}
     flags = [d in flagged for d in days]
     n = len(days)
     runs = dip_runs(cube)
-    band_labels = [((days.index(r[0][0]) + len(r) / 2) / n * 100, _span(r)) for r in runs]
+    band_labels = [(days.index(r[0][0]) / n * 100, _span(r)) for r in runs]
     step = 7 if n > 10 else 1
     labels_x = [(_x(i, n) / 10, _day(days[i]).strftime("%-d %b")) for i in range(0, n, step)]
 
@@ -206,7 +216,9 @@ def month_trend(cube) -> str:
         title = "No day this month was unusual for its weekday"
     n_loaded = len(cube.daily_demand())
     panels = "".join(_panel(k, [cells[d][k] for d in days], [cells[d][k] for d in base_days],
-                            days, base_days, flags, labels_x, band_labels if k == "demand" else [])
+                            days, base_days, flags, labels_x,
+                            band_labels if k == "demand" else [], base_flagged,
+                            _provisional(cube, k))
                      for k in ("demand", "ff_pct"))
     legend = (f'<div class="legend"><span><i style="background:{C_THIS}"></i>This month '
               f'({br.e(cube.m["labels"]["mtd"])})</span><span><i style="background:{C_BASE}">'
@@ -216,9 +228,21 @@ def month_trend(cube) -> str:
             f'Shaded days are more than {br.f_int(100 * UNUSUAL_TOL)}% from the median of the '
             f'same weekday across all {n_loaded} days loaded. Last month is lined up by date, '
             f'as in the comparisons, so its weekends fall on different days. '
-            f'Hover a day for its values; '
-            f'the scorecard below holds every figure.</figcaption>{legend}{panels}</figure>')
+            f'Hover a day for its values; the last 14 days are also tabled at the foot of '
+            f'the page.</figcaption>{legend}{panels}</figure>')
 
+
+def _provisional(cube, key) -> str:
+    """Yesterday's fulfilment can still rise by the share of its orders open."""
+    br = _br()
+    if key not in br.MARGIN_KEYS:
+        return ""
+    mg = br.d1_margin(cube)
+    return f"provisional: up to +{br.f_pct(mg)[:-1]}pp still open" if mg > 0 else ""
+
+
+# Smallest y-span per unit, so a 1-second or 0.1pp wobble is not drawn full height
+MIN_SPAN = {"time": 10.0, "pct": 2.0}
 
 # --------------------------------------------------------------------------
 # Last 14 days: small multiples
@@ -239,8 +263,11 @@ def small_multiples(cube) -> str:
         if not have:
             continue
         lo, hi = min(have), max(have)
-        if hi == lo:
-            lo, hi = lo - 1, hi + 1
+        span = max(hi - lo, MIN_SPAN.get(META[k][3], 0.0))
+        if span == 0:
+            span = 2.0
+        mid = (hi + lo) / 2
+        lo, hi = mid - span / 2, mid + span / 2
         pad = (hi - lo) * 0.12
         lo, hi = lo - pad, hi + pad
         last_i = max(i for i, v in enumerate(vals) if v is not None)
@@ -248,6 +275,9 @@ def small_multiples(cube) -> str:
             f'<rect class="hit" x="{i / n * 1000:.1f}" y="0" width="{1000 / n:.1f}" height="100">'
             f'<title>{br.e(_day(d).strftime("%a %d %b"))}: {br.e(br.fmt(k, vals[i]) or "no data")}'
             f'</title></rect>' for i, d in enumerate(days))
+        prov = (f'<div class="prov">{br.e(_provisional(cube, k))}</div>'
+                if days[last_i] == cube.p.analysis_end.isoformat() and _provisional(cube, k)
+                else "")
         dot = (f'<i class="dot" style="left:{_x(last_i, n) / 10:.2f}%;'
                f'top:{_y(vals[last_i], lo, hi):.2f}%"></i>')
         tiles.append(
@@ -256,7 +286,7 @@ def small_multiples(cube) -> str:
             f'<span>{br.e(_day(days[last_i]).strftime("%a %d %b"))}</span></div>'
             f'<div class="spark">{_svg(_bands(flags) + _line(line_path(vals, lo, hi), C_THIS) + tips, "plot")}'
             f'{dot}</div><div class="tr">low {br.e(br.fmt(k, min(have)))} · high '
-            f'{br.e(br.fmt(k, max(have)))}</div></div>')
+            f'{br.e(br.fmt(k, max(have)))}</div>{prov}</div>')
     return f'<div class="tiles">{"".join(tiles)}</div>'
 
 
@@ -266,22 +296,28 @@ def small_multiples(cube) -> str:
 
 OUTCOMES = [("Completed", C_THIS), ("Cancelled after driver found (CADF)", C_CADF),
             ("Cancelled before driver found (CBDF)", C_CBDF),
-            ("Allocated, not yet closed", C_OPEN)]
+            ("Allocated, not yet closed", C_OPEN), ("No driver, not cancelled", C_NODRV)]
 
 
 def outcome_parts(s: dict) -> list[tuple[str, float]]:
-    """Demand split into four parts that add up to it exactly."""
-    d = s.get("DEMAND") or 0
+    """Demand split into five parts, each by its own definition, that add up to
+    it exactly: allocated orders are completed, CADF or still open; the rest
+    are CBDF or neither (no driver and not cancelled)."""
+    d, alloc = s.get("DEMAND") or 0, s.get("ALLOCATED") or 0
     comp, cadf, cbdf = s.get("COMPLETED") or 0, s.get("CADF") or 0, s.get("CBDF") or 0
-    rest = d - comp - cadf - cbdf
-    if rest < 0:
-        raise ValueError(f"outcome parts exceed demand: {s}")
-    return list(zip([o[0] for o in OUTCOMES], [comp, cadf, cbdf, rest]))
+    parts = [comp, cadf, cbdf, alloc - comp - cadf, d - alloc - cbdf]
+    if min(parts) < 0:
+        raise ValueError(f"outcome parts do not partition demand: {s}")
+    return list(zip([o[0] for o in OUTCOMES], parts))
 
 
 def outcome_bars(rows: list[tuple[str, dict, str]]) -> str:
-    """``rows``: (label, sums, css class). A row with no demand draws no bar."""
+    """``rows``: (label, sums, css class). A row with no demand draws no bar.
+    Segment width is ``flex: n 1 0`` (zero basis), so it is proportional to the
+    count; a label is absolutely positioned and never widens its segment.
+    A row under ``MIN_N_CHANGE`` orders is drawn faded and marked."""
     br = _br()
+    from metrics import MIN_N_CHANGE
     out = []
     for label, s, cls in rows:
         d = s.get("DEMAND") or 0
@@ -295,12 +331,15 @@ def outcome_bars(rows: list[tuple[str, dict, str]]) -> str:
                 continue
             share = 100.0 * n / d
             txt = br.f_pct(share)
-            inner = f"<span>{txt}</span>" if share >= 14 else ""
-            segs.append(f'<i style="flex-grow:{n};background:{color}" title="{br.e(label)} · '
+            lab = ("w8" if share >= 8 else "") if share < 14 else ("w14" if share < 30 else "w30")
+            inner = f'<span class="{lab}">{txt}</span>' if lab else ""
+            segs.append(f'<i style="flex:{n} 1 0;background:{color}" title="{br.e(label)} · '
                         f'{br.e(name)}: {br.f_int(n)} orders ({txt} of demand)">{inner}</i>')
-        out.append(f'<div class="ob {cls}"><div class="obl">{br.e(label)}</div>'
-                   f'<div class="obb">{"".join(segs)}</div>'
-                   f'<div class="obn">{br.f_int(d)}</div></div>')
+        thin = d < MIN_N_CHANGE
+        out.append(f'<div class="ob {cls}{" thin" if thin else ""}"><div class="obl">'
+                   f'{br.e(label)}</div><div class="obb">{"".join(segs)}</div>'
+                   f'<div class="obn">{br.f_int(d)}{"<small> n&lt;100</small>" if thin else ""}'
+                   f'</div></div>')
     legend = "".join(f'<span><i style="background:{c}"></i>{br.e(n)}</span>' for n, c in OUTCOMES)
     return (f'<div class="obfig"><div class="legend">{legend}<span class="obnote">'
             f'right: orders placed</span></div>{"".join(out)}</div>')

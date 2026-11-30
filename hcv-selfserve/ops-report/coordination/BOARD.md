@@ -27,7 +27,7 @@ Latest report: `docs/2026-11-30-hcv-intracity-ops-report.html` (data to 2026-11-
 29 tests pass, status `reviewed`; fixes made after the check were not blind-checked again).
 
 ## Pending / next
-0. Visual and readability pass (D-030): IN PROGRESS. Pass criteria: every pre-existing table cell's text identical before/after (SVG stripped); each chart mark's value equals the cube cell; blank renders as a gap; no `<script>`; prints with panes expanded; blind check before circulation.
+0. Visual and readability pass (D-030, D-031): built; first blind check 2 HIGH fixed; second blind check RUNNING. Pass criteria: every pre-existing table cell's text identical before/after (SVG stripped); each chart mark's value equals the cube cell; blank renders as a gap; no `<script>`; prints with panes expanded; blind check before circulation.
 1. Phase 4 needs five owner choices before any build: listed in docs/ROADMAP.md.
 
 ## Shared context (facts the work depends on)
@@ -57,9 +57,16 @@ Latest report: `docs/2026-11-30-hcv-intracity-ops-report.html` (data to 2026-11-
 - Percentile sample floor of 30 accepted orders (D-008) — undo: `P_MIN_N` in `metrics.py`.
 - DAP carries the intracity vehicle filter (D-007) — undo: drop `INTRACITY_SQL` from `sql_daily_dap`.
 
+- Visual pass (D-030): outcome bars show four parts (Completed / CADF / CBDF / still open); the CADF and CBDF attribution sub-splits stay in the tables only — undo: extend `charts.OUTCOMES`.
+- Small multiples show 11 top-level metrics, not the sub-splits — undo: `charts.SPARK_KEYS`.
+- Context section left without charts (descriptive-only rule) — undo: call `charts.outcome_bars`/`small_multiples` there.
+- Last month in the month chart is lined up by date (the report's own LMTD rule), stated in the caption.
+- No dark mode added: the page had none.
+
 ## Open for the owner
 - Phase 4 choices (frames, Tier 2 scope, dip-day rule, numpy, price term): docs/ROADMAP.md.
 - Meaning of a negative `FO_FLAT_SURGE`: needs the table owner.
+- Add a daily table for the whole month under the month chart (days before the last 14 are tooltip-only on touch screens; checker F4)?
 - An ex-dip month comparison (checker M1) would be a new window; not built without approval.
 - Revenue gap vs card 55587 (0.68%): accept as-is, or investigate the two fare sources?
 - Whether to merge the branch / open a PR, and whether and with whom to share the report.
