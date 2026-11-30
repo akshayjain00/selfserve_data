@@ -180,7 +180,9 @@ def _panel(key, cur, base, days, base_days, flags, labels_x, band_labels,
                  for t in ticks)
     bl = "".join(f'<span style="left:{left:.2f}%;transform:none;padding-left:3px">'
                  f'{br.e(t)}</span>' for left, t in band_labels)
-    xl = "".join(f'<span style="left:{left:.2f}%">{br.e(t)}</span>' for left, t in labels_x)
+    xl = "".join(f'<span style="left:{left:.2f}%'
+                 + (';transform:translateX(-100%)' if left > 92 else '')
+                 + f'">{br.e(t)}</span>' for left, t in labels_x)
     _, label, basis, _, _ = META[key]
     return (f'<div class="panel"><div class="ptitle">{br.e(label)}'
             f'<span class="basis">{br.e(basis)}, per day</span></div>'
@@ -225,7 +227,8 @@ def month_trend(cube) -> str:
               f'</i>Last month, same days ({br.e(cube.m["labels"]["lmtd"])})</span>'
               f'<span><i class="sw-band"></i>Unusual-demand day</span></div>')
     return (f'<figure class="viz"><figcaption><b>{br.e(title)}.</b> '
-            f'Shaded days are more than {br.f_int(100 * UNUSUAL_TOL)}% from the median of the '
+            f'Shaded days are this month\'s days more than {br.f_int(100 * UNUSUAL_TOL)}% from the '
+            f'median of the '
             f'same weekday across all {n_loaded} days loaded. Last month is lined up by date, '
             f'as in the comparisons, so its weekends fall on different days. '
             f'Hover a day for its values; the last 14 days are also tabled at the foot of '
@@ -296,7 +299,7 @@ def small_multiples(cube) -> str:
 
 OUTCOMES = [("Completed", C_THIS), ("Cancelled after driver found (CADF)", C_CADF),
             ("Cancelled before driver found (CBDF)", C_CBDF),
-            ("Allocated, not yet closed", C_OPEN), ("No driver, not cancelled", C_NODRV)]
+            ("Allocated, other status", C_OPEN), ("No driver, not cancelled", C_NODRV)]
 
 
 def outcome_parts(s: dict) -> list[tuple[str, float]]:
@@ -332,9 +335,11 @@ def outcome_bars(rows: list[tuple[str, dict, str]]) -> str:
             share = 100.0 * n / d
             txt = br.f_pct(share)
             lab = ("w8" if share >= 8 else "") if share < 14 else ("w14" if share < 30 else "w30")
-            inner = f'<span class="{lab}">{txt}</span>' if lab else ""
+            dark = ' style="color:#16202e"' if color == C_CADF else ""
+            inner = f'<span class="{lab}"{dark}>{txt}</span>' if lab else ""
             segs.append(f'<i style="flex:{n} 1 0;background:{color}" title="{br.e(label)} · '
-                        f'{br.e(name)}: {br.f_int(n)} orders ({txt} of demand)">{inner}</i>')
+                        f'{br.e(name)}: {br.f_int(n)} order{"" if n == 1 else "s"} ({txt} of demand)">'
+                        f'{inner}</i>')
         thin = d < MIN_N_CHANGE
         out.append(f'<div class="ob {cls}{" thin" if thin else ""}"><div class="obl">'
                    f'{br.e(label)}</div><div class="obb">{"".join(segs)}</div>'

@@ -384,7 +384,7 @@ class TestCharts(unittest.TestCase):
         parts = dict(charts.outcome_parts({"DEMAND": 100, "ALLOCATED": 80, "COMPLETED": 50,
                                            "CADF": 20, "CBDF": 15}))
         self.assertEqual(parts["Completed"], 50)
-        self.assertEqual(parts["Allocated, not yet closed"], 10)        # 80 - 50 - 20
+        self.assertEqual(parts["Allocated, other status"], 10)        # 80 - 50 - 20
         self.assertEqual(parts["No driver, not cancelled"], 5)          # 100 - 80 - 15
         self.assertEqual(sum(parts.values()), 100)
 

@@ -27,7 +27,7 @@ Latest report: `docs/2026-11-30-hcv-intracity-ops-report.html` (data to 2026-11-
 29 tests pass, status `reviewed`; fixes made after the check were not blind-checked again).
 
 ## Pending / next
-0. Visual and readability pass (D-030, D-031): built; first blind check 2 HIGH fixed; second blind check RUNNING. Pass criteria: every pre-existing table cell's text identical before/after (SVG stripped); each chart mark's value equals the cube cell; blank renders as a gap; no `<script>`; prints with panes expanded; blind check before circulation.
+0. Visual and readability pass (D-030 to D-032): DELIVERED 2026-11-30, status reviewed. Two blind checks; the second found no HIGH. Pass criteria: every pre-existing table cell's text identical before/after (SVG stripped); each chart mark's value equals the cube cell; blank renders as a gap; no `<script>`; prints with panes expanded; blind check before circulation.
 1. Phase 4 needs five owner choices before any build: listed in docs/ROADMAP.md.
 
 ## Shared context (facts the work depends on)
@@ -66,6 +66,7 @@ Latest report: `docs/2026-11-30-hcv-intracity-ops-report.html` (data to 2026-11-
 ## Open for the owner
 - Phase 4 choices (frames, Tier 2 scope, dip-day rule, numpy, price term): docs/ROADMAP.md.
 - Meaning of a negative `FO_FLAT_SURGE`: needs the table owner.
+- Yesterday's "still open" guard (D-029 M4): allocated-but-not-closed orders run at a median of 14/day on old days, so yesterday's "up to +0.4pp" overstates the likely recovery. Net out the typical level, or keep the upper bound (D-032)?
 - Add a daily table for the whole month under the month chart (days before the last 14 are tooltip-only on touch screens; checker F4)?
 - An ex-dip month comparison (checker M1) would be a new window; not built without approval.
 - Revenue gap vs card 55587 (0.68%): accept as-is, or investigate the two fare sources?
