@@ -100,6 +100,7 @@ would change about the reported number.** A delta without a stated consequence i
   Sibling `completed_orders_finance` is keyed on **job-end date** rather than order-creation, which
   would shift orders across month boundaries and move FF % for reasons unrelated to fulfilment.
 - **inventory_ref:** `nb1882:M002` · `nb4146:M004`
+- **grain:** `§2` month × category × distance · `§2a` month × distance (`§3`/`§3a` output a `COUNT(DISTINCT)` variant — `G-070`; `§6` uses it only inside its ratios)
 - ⚠️ **Not the same metric as `M-008`.** Same name, different object, never reconciled → `G-012`
 - ⚠️ All four `6406` cards add `fo_driver_id is not null` to this numerator; the pack does not
   (`D-020`). Arithmetically equivalent only if `status = 4` implies an FO leg → `G-030`
@@ -127,6 +128,7 @@ would change about the reported number.** A delta without a stated consequence i
   to `vinay.nadig@theporter.in` / `lfc.da@theporter.in` — but only after `G-034` settles which
   attribution basis is canonical, since the two live implementations disagree on the columns.
 - **inventory_ref:** `nb1882:M006` · `gsheet:34`
+- **grain:** `§2` month × category × distance · `§2a` month × distance (not emitted by `§6`)
 - ⚠️ **Card 28681 carries two competing E-FF definitions**, differing on **two axes at once** — the
   attribution column pair *and* the source mart. Both aliased `effective_fulfillment`; only one
   reaches the dashboard → `G-034`
@@ -159,6 +161,7 @@ would change about the reported number.** A delta without a stated consequence i
   (`from/to_address_lat/long`) plus `customer_id` ordering that `trucks_daily_demand_summary` is not
   documented to carry.
 - **inventory_ref:** `nb4146:M002` · `gsheet:28`
+- **grain:** `§3` month × category × distance · `§3a` month × distance (`§6` uses it only inside its ratios)
 - ⚠️ The `LEAD` window extends to 2026-08-02 while output is cut at 2026-08-01, so late-July orders
   dedup against successors that never appear in the result. **Deliberate** — the pack comments it as
   a buffer. Recorded so nobody "fixes" it → `G-071` (informational anti-gap)
@@ -184,6 +187,7 @@ would change about the reported number.** A delta without a stated consequence i
 - **store_ref:** **`none`** — depends on `M-005`, which has none.
 - **migration:** blocked behind `M-005`. Nothing to migrate to.
 - **inventory_ref:** `nb1882:M007` · `nb4146:M006`
+- **grain:** `§3`/`§6` month × category × distance · `§3a` month × distance
 - ⚠️ Inherits `G-030`
 - **Reported values:** see the snapshot in [business.md](./business.md).
 - **aliases:** unique FF, unique fulfilment %
@@ -210,6 +214,7 @@ would change about the reported number.** A delta without a stated consequence i
   `count_distinct(order_id)` on `fact_orders`, which **structurally cannot contain SO-only demand**,
   so those rows leave **numerator and denominator both**. That is a larger restatement than (a).
 - **inventory_ref:** `nb1882:M004` · `nb4146:M007` · `gsheet:35`
+- **grain:** `§2`/`§6` month × category × distance · `§2a` month × distance (`#L218`, `orders_allocated`)
 - ⚠️ **`fo_driver_id` vs `driver_id`** — `fo_driver_id` exists in **exactly one model
   platform-wide**; `driver_id` in 414. Two governance chains disagree across three source models → `G-032`
 - ⚠️ **The denominator defect (`G-030`) bites hardest here** — SO-only rows are unallocatable *by
@@ -236,6 +241,7 @@ would change about the reported number.** A delta without a stated consequence i
   reproduced (`G-037`); tier is not a store dimension either (only `geo_region_id`). Time axis should
   agree — store `order_created_date_ist` vs pack `created_at + 330 min`.
 - **inventory_ref:** `nb1882:M002`
+- **grain:** `§1` month × distance
 - ⚠️ **Distinct from `M-003`** — different object, different date axis, different window bounds
   (`<= '2026-07-31'` inclusive vs `< '2026-08-01'` half-open), and **SO-only rows are absent here by
   construction** → `G-012`
@@ -264,6 +270,7 @@ would change about the reported number.** A delta without a stated consequence i
   move on definitional grounds** — this is the cheapest migration in the set. What is lost is the
   distance bucket (`G-037`) and the explicit `deleted_at`/`order_type`/test-mobile trio.
 - **inventory_ref:** `nb1882:M016` · `nb4146:M014`
+- **grain:** `§1` month × distance
 - ⚠️ **Gross booking value, not net** — discounts are added back. `nb1882` flags this on the same
   formula. Do not read it as net revenue → `G-033`
 - ⚠️ Cards 55587/55626/55541 fall back to `coalesce(est_total_fare, est_fare)` for schedule orders
@@ -297,6 +304,7 @@ would change about the reported number.** A delta without a stated consequence i
   **`next_action`: propose it** as a `ratio` metric (numerator `revenue`, denominator
   `completed_order_count`, domain `olc`), plus a distance dimension on the mart (`G-037`).
 - **inventory_ref:** `nb1882:M016a` · `nb4146:M015`
+- **grain:** `§1` month × distance
 - ⚠️ **Two governed AOVs would disagree if both were quoted** — Finance-MIS (gross-of-all-discounts,
   job-end-date) vs an OLC-lineage ratio (fare_type-2, order-created-date) → `G-033`
 - **Reported values:** see the snapshot in [business.md](./business.md).
@@ -326,6 +334,7 @@ would change about the reported number.** A delta without a stated consequence i
   matchmaking latency the store's clock never sees. **A mean cannot be reconciled to a p50 by any
   adjustment**, and the store declares no outlier guard where the pack caps at 3600s → `G-036`
 - **inventory_ref:** `nb1882:M043` · `nb4146:M026` · `gsheet:29` (the allocation-time family)
+- **grain:** `§4` month × category × distance
 - ⚠️ **`metabase:card/55503` is NOT the reconciliation target** — its clock is
   `TRIP_ACCEPTED_TIME → TRIP_START_ENTRY_TIMESTAMP`, i.e. **arrival**, a third clock.
   **`metabase:card/55527` is** — but it aliases the result `allocation_time_minutes` while computing
@@ -359,6 +368,7 @@ would change about the reported number.** A delta without a stated consequence i
   and MAP is the denominator of `payout_per_active`, `orders_per_active` and `login_hrs_per_active`,
   so all three **rise** for unchanged numerators → `G-023`
 - **inventory_ref:** **`none`.** ⚠️ This previously cited `nb1882:M041` / `nb4146:M016` — **both are DAP, not MAP.** DAP is login-based and daily; MAP is monthly. Those two rows belong to index row 26, and citing them here double-counted them. Consistent with §3: **MAP is catalogued by no source.**
+- **grain:** `§5` month only (the login test runs per day × driver × region first — `G-074`)
 - ⚠️ **Three login thresholds are in play and none is governed for HCV** — pack `> 0.5
   business_login_hours`; store sibling `total_login_days` `> 0 total_login_hours`; pack prose *"at
   least 1 hour"*. `list_metrics(name="dap")` returns **0 rows** — the DAP the pack anchors to has no
