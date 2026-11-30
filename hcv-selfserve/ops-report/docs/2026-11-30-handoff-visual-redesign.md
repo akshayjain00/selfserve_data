@@ -91,6 +91,62 @@ The request allows several readings. Confirm which, with a recommended default:
 
 Still open from earlier phases and unrelated to this task: BOARD.md, "Open for the owner".
 
+## Everything still pending (complete list, as of 2026-11-30)
+
+This is the full carry-over, not only what touches the visual pass. Each item is marked
+PLANNED (the owner asked for it), PROPOSED (not asked for by name), OPEN (needs an owner
+answer) or UNVERIFIED (a known doubt nobody has resolved). Details live where the last column
+points; do not rebuild them from this table.
+
+### A. Owner decisions waiting
+
+| # | Item | Status | Detail |
+|---|---|---|---|
+| A1 | Visual pass: in-place upgrade vs separate page vs new dashboard; audience; fate of the caveat box | OPEN | this file, "Open with the owner" |
+| A2 | Phase 4 choices: frames (month only or quarter too), Tier 2 scope, rule for the 7–13 Nov dip days, numpy or stdlib, price term | OPEN | `ROADMAP.md`, Phase 4 |
+| A3 | Revenue is 0.68% below dashboard card 55587 for 16–22 Nov; hcv-data says about 0.3%. Accept or investigate | OPEN | `2026-11-27-reconciliation-dashboard-6406.md`, D-006 |
+| A4 | Business meaning of a negative `FO_FLAT_SURGE` (shown as "flat reduction") — needs the table owner | OPEN | D-026 |
+| A5 | Merge the branch, open a PR, share the report with anyone | OPEN | BOARD.md; none is pre-authorised |
+| A6 | A month-to-date comparison with the dip days excluded — a new window, so not built | OPEN | D-014 |
+
+### B. Planned build work
+
+| # | Item | Status | Detail |
+|---|---|---|---|
+| B1 | Full driver decomposition for the Tier 1 total and the Tier 2 total | PLANNED | `ROADMAP.md`, Phase 4; method is the reference's `eff_drivers.py` |
+| B2 | Outcome = Effective fulfilment %, with Fulfilment % as the disclosed fallback, or both views | PLANNED | already switchable: `metrics.OUTCOMES`, `DEFAULT_OUTCOME` (D-024) |
+| B3 | Tier 2 in every export (the pipeline is Tier 1 only) | PLANNED, prerequisite of B1 | `hcvlib.TIER`; weather already covers 45 Tier 2 cities |
+| B4 | About six months of daily history, cached | PLANNED, prerequisite of B1 | only 60 days are loaded per run today |
+| B5 | Rupee value of multiplier surge, from a source other than the order mart | PLANNED, prerequisite of B1's price term | candidate: `trucks_daily_demand_summary` (hcv-data, Revenue & Cost tab) |
+| B6 | Reach the reference pipeline's end state, tailored to HCV: QTD and exit-rate windows, long-run trend, unique demand, ping velocity and login hours, partner earnings, conversion, MAP and activations, AOP vs plan, competition pricing, board paper | PROPOSED | `ROADMAP.md`, "Later, from the reference"; several need an HCV coverage check first, and AOP / competition need the owner to name a sheet |
+
+### C. Verification debt
+
+| # | Item | Status | Detail |
+|---|---|---|---|
+| C1 | Fixes made after each blind check were verified by tests and a re-run, never by another blind pass | UNVERIFIED | D-013, D-028, D-029 |
+| C2 | Only Demand, Allocated, Completed, CADF, CBDF, Fulfilment % and Revenue are reconciled to dashboard cards, for one week, on the 27 Nov build. Not reconciled: allocation time (card 55527), DAP (55573), CBDF by attribution and Stockout/Missed (60002, 55612), cancel reasons | UNVERIFIED | `reconcile.py`; method in `../SKILL.md` |
+| C3 | Whether surge fields for the newest day load late (29 Nov multiplier share 0.15% vs 1.15% the previous Sunday) | UNVERIFIED | D-029 |
+| C4 | Whether `fact_weather_x_demand_data` is exactly one row per cluster × 15 minutes; a fan-out would inflate rain | UNVERIFIED | second checker, "could not check" |
+| C5 | Schedule orders show an allocation-time P50 of 2–4 seconds, which suggests `order_time` is not the booking time for that type | UNVERIFIED | first checker, M4 |
+| C6 | 228 unallocated orders over 60 days are neither completed nor CBDF and appear in no row of the report | UNVERIFIED | second checker, L4 |
+| C7 | No SQL filter enforces "9ft and above" or HCV on orders; it holds because the mart contains only 9ft–22ft | UNVERIFIED | second checker, L4 |
+| C8 | DAP counts a driver once per city per day and assigns the string-maximum vehicle mapping (card 55573's own logic) | accepted, undisclosed | first checker, L2 |
+| C9 | Yesterday's allocation-time baseline is a mean of four daily percentiles, not a pooled percentile | accepted, disclosed | D-029 |
+
+### D. Operating gaps (nobody has asked for these to be fixed)
+
+- A run is manual: nine SQL texts pasted into the Snowflake connector one at a time, then
+  `capture_exports.py`. Nothing is scheduled.
+- `capture_exports.py` depends on two Claude Code storage locations (D-012). In another
+  harness, exports must be saved to `inbox/` by hand.
+- All exports of a run must be pulled close together; the installer's cross-check enforces
+  it for orders vs cancel reasons only, and warns for allocation time (D-027, D-028).
+- The Snowflake connector truncates at about 468 KB. Order chunks are now about 265 KB each
+  after columns were added; if more columns go in, lower `ORDERS_CHUNK_DAYS`.
+- The liquidity table's Yesterday tab drops the DAP and rain columns when they are blank,
+  instead of showing them empty with a caption (second checker, L3).
+
 ## Suggested skills
 
 - `data:create-viz` — named by the owner as the first option.
