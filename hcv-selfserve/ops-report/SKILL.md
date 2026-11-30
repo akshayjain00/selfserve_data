@@ -28,15 +28,17 @@ python3 gen_sql.py                    # writes sql/*.sql + sql/manifest.json
 python3 capture_exports.py            # tool output -> inbox/hcv_<name>.json
 python3 install_exports.py            # validate against the manifest -> data/
 python3 build_report.py               # -> docs/<run-date>-hcv-intracity-ops-report.html
-python3 test_pipeline.py              # 24 tests; run after any code change
+python3 test_pipeline.py              # 26 tests; run after any code change
 ```
 
 `gen_sql.py --target-date YYYY-MM-DD` re-creates a past run (the target date is the run date).
 
 ### Running the queries
 
-A normal run is **8 queries**: `daily_orders_1..3`, `daily_reasons_1..3`, `daily_dap`,
-`period_alloc`. Paste each
+A normal run is **9 queries**: `daily_orders_1..3`, `daily_reasons_1..3`, `daily_dap`,
+`daily_rain`, `period_alloc`. Pull them close together: if an orders chunk is re-run later, re-run
+the reasons chunk for the same dates too, or the cross-check below will refuse the run because
+recent orders have changed status in between. Paste each
 file's text into `mcp__claude_ai_Snowflake__sql-exec` exactly as written. Run them one at a time.
 If neither the Snowflake nor the Metabase connector is live, stop and tell the owner.
 
@@ -55,7 +57,7 @@ installed. Claude Code then stores a result by size:
 | under 4 KB | inline in the conversation only |
 
 `capture_exports.py` searches the first two for each tag and writes the newest complete result to
-`inbox/`. All eight exports are larger than 4 KB. In a harness without these stores, save each
+`inbox/`. All nine exports are larger than 4 KB. In a harness without these stores, save each
 query's JSON response as `inbox/hcv_<name>.json` by any means; `install_exports.py` validates it
 the same way.
 
@@ -71,16 +73,17 @@ Nothing reaches `data/` unless every export passes. It refuses an export that is
 truncated, carrying another run's tag, missing a required column, or failing a conservation rule:
 `N_ROWS == DEMAND` per cell (no join fan-out), `CBDF_SO + CBDF_MO == CBDF`, CADF splits ≤ CADF,
 every date of the range present, every window present, one row per key, and cancel reasons
-adding up to the order facts' CADF and CBDF per day (a cross-export check). A missing newest DAP day
-is a warning, not a refusal, because that mart can land late.
+adding up to the order facts' CADF and CBDF per day (a cross-export check). A missing newest DAP or rain
+day is a warning, not a refusal, because those sources can land late.
 
 ## What the report contains
 
 | Section | Content |
 |---|---|
 | Headline | Demand, Fulfilment %, Revenue for yesterday, week to date, month to date |
-| Scorecard | all 18 metric rows × 3 windows, each beside its comparison and the change |
+| Scorecard | every metric row × 3 windows, each beside its comparison and the change |
 | By vehicle / order type / city | one table per cut, tabs for the three windows, Tier 1 total row |
+| Liquidity, weather and pricing | outcome beside demand per DAP, rain and surge, by city and by day; descriptive only |
 | Cancel reasons | top 12 reasons month to date, by stage and attribution, per window |
 | Last 14 days | Tier 1 total by day |
 | Definitions | every metric as computed, including where the KB disagrees |
@@ -95,7 +98,7 @@ Windows (period math copied from the reference pipeline's `Periods`):
 
 ## Architecture
 
-- **Composable sums** (`daily_orders_*`, `daily_reasons_*`, `daily_dap`): pulled once at date × city ×
+- **Composable sums** (`daily_orders_*`, `daily_reasons_*`, `daily_dap`, `daily_rain`): pulled once at date × city ×
   vehicle_mapping × order_type (DAP: date × city × vehicle_mapping) and summed into every window
   and cut in Python (`metrics.Cube`). A new window costs no query.
 - **Non-composable** (`period_alloc`): allocation-time P50/P90 are computed in SQL for every
@@ -129,11 +132,15 @@ Windows (period math copied from the reference pipeline's `Periods`):
 | Stockout / Missed order uses the two PROD matchmaking marts only | hcv-data's definition. Card 55612 also reads a DEV sandbox table (D-005). |
 | A percentile on fewer than 30 accepted orders is blank | `P_MIN_N` in `metrics.py`; a P90 from a handful of orders looks like a normal number. |
 | DAP is averaged over days that have DAP rows | A window missing its newest day would otherwise read low. |
+| Effective fulfilment % is not an hcv-data metric | It is the reference's EFF, added on the owner's instruction (D-024). Keep it beside Fulfilment %, never instead of it. The outcome for any driver analysis is chosen through `metrics.OUTCOMES`. |
+| `FO_FLAT_SURGE` is signed | Positive is flat surge, negative is a flat reduction; never net them (D-026). |
+| The context section makes no causal claim and carries no good/bad colour | It is descriptive. The decomposition is planned, not built: see `docs/ROADMAP.md`. |
 | Blank is not zero | A cell with no denominator renders empty. `build_report.py` refuses to write a page containing `None` or `nan`. |
 | Order-type and city keys carry no spaces in the exports | The mid-size capture path rebuilds a result from 4 KB chunks; codes keep that exact. |
 
-Out of scope by owner decision: the 3-year trend cache, QTD and LQER windows, AOP vs plan, Rapido
-pricing, festive targets, rain, EFF drivers, the board report, and any LFC category. Ask before
+Next phases are in [docs/ROADMAP.md](docs/ROADMAP.md). Not built yet: the driver decomposition
+(planned), Tier 2, the long-run trend cache, QTD and LQER windows, AOP vs plan, competition
+pricing, festive targets and the board report. Never planned: any LFC category. Ask before
 adding a metric, cut or window, installing a dependency, pushing to `main`, opening a PR, or
 sharing the report.
 

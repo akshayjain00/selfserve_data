@@ -23,8 +23,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from hcvlib import ORDER_TYPES  # noqa: E402
-from metrics import (CUTS, META, METRICS, P_MIN_N, SUB_METRICS,  # noqa: E402
-                     UNUSUAL_TOL, Cube, delta)
+from metrics import (CONTEXT_METRICS, CUTS, META, METRICS, P_MIN_N,  # noqa: E402
+                     SUB_METRICS, UNUSUAL_TOL, Cube, delta)
 
 MINUS = "−"
 
@@ -34,13 +34,22 @@ WINS = [
     ("WTD", "LWTD", "Week to date", "last week, same days"),
     ("MTD", "LMTD", "Month to date", "last month, same days"),
 ]
-CUT_COLS = [("demand", True), ("alloc_pct", False), ("ff_pct", True), ("cadf_pct", False),
+CUT_COLS = [("demand", True), ("alloc_pct", False), ("ff_pct", True), ("eff_pct", False),
+            ("cadf_pct", False),
             ("cadf_customer_pct", False), ("cadf_partner_pct", False),
             ("cadf_porter_pct", False), ("cbdf_pct", False), ("cbdf_so_pct", False),
             ("cbdf_mo_pct", False), ("cbdf_customer_pct", False), ("cbdf_porter_pct", False),
             ("cbdf_other_pct", False), ("revenue", True), ("aov", False), ("dap", False),
             ("alloc_p50", False), ("alloc_p90", True)]
-STRIP_COLS = ["demand", "alloc_pct", "ff_pct", "cadf_pct", "cadf_customer_pct",
+CONTEXT_COLS = [("demand", True), ("ff_pct", True), ("eff_pct", True),
+                ("demand_per_dap", True), ("dap", False), ("rain_mm", True), ("wet_pct", False),
+                ("aov", False), ("aov_ex_surge", True), ("surge_per_order", False),
+                ("surged_pct", False), ("cut_per_order", False), ("cut_pct", False),
+                ("mult_pct", False)]
+CONTEXT_STRIP = ["demand", "ff_pct", "eff_pct", "demand_per_dap", "dap", "rain_mm", "wet_pct",
+                 "aov", "aov_ex_surge", "surge_per_order", "surged_pct", "cut_per_order",
+                 "cut_pct", "mult_pct"]
+STRIP_COLS = ["demand", "alloc_pct", "ff_pct", "eff_pct", "cadf_pct", "cadf_customer_pct",
               "cadf_partner_pct", "cadf_porter_pct", "cbdf_pct", "cbdf_so_pct",
               "cbdf_mo_pct", "cbdf_customer_pct", "cbdf_porter_pct", "cbdf_other_pct",
               "revenue", "aov", "dap", "alloc_p50", "alloc_p90"]
@@ -104,6 +113,10 @@ def fmt(key: str, v) -> str:
         return "₹" + f_int(v)
     if kind == "time":
         return f_time(v)
+    if kind == "mm":
+        return f"{_q(v, '0.1')} mm"
+    if kind == "ratio":
+        return f"{_q(v, '0.01')}"
     return f_int(v)
 
 
@@ -191,6 +204,11 @@ def notes(cube: Cube) -> list[str]:
         out.append(f"DAP has not loaded for {len(no_dap)} of the last {len(strip)} days "
                    f"({', '.join(_dt.date.fromisoformat(d).strftime('%d %b') for d in no_dap)}). "
                    "DAP averages cover only the days that have loaded.")
+    no_rain = [d for d in strip if d not in cube.rain_days]
+    if no_rain:
+        out.append(f"Rain data has not loaded for {len(no_rain)} of the last {len(strip)} days "
+                   f"({', '.join(_dt.date.fromisoformat(d).strftime('%d %b') for d in no_rain)}). "
+                   "Rain averages cover only the days that have loaded.")
     un, tot = cube.cadf_unattributed("MTD")
     if un and tot:
         out.append(f"{f_int(un)} of {f_int(tot)} month-to-date CADF orders "
@@ -228,6 +246,9 @@ def scorecard(cube: Cube) -> str:
                  for _, _, _, v in WINS)
     body = []
     for key, label, basis, _, _ in METRICS:
+        if key == CONTEXT_METRICS[0]:
+            body.append('<tr class="grp"><td class="lab" colspan="10">Context: liquidity, '
+                        'weather and pricing (not coloured good or bad)</td></tr>')
         sub = " sub" if key in SUB_METRICS else ""
         tds = "".join(
             f'<td>{fmt(key, cells[cur][key])}</td>'
@@ -241,9 +262,9 @@ def scorecard(cube: Cube) -> str:
             f'<tbody>{"".join(body)}</tbody></table></div>')
 
 
-def _cut_head(first: str, delta_note: str) -> str:
+def _cut_head(first: str, delta_note: str, cols=None) -> str:
     ths = []
-    for key, has_d in CUT_COLS:
+    for key, has_d in (cols or CUT_COLS):
         _, label, basis, _, _ = META[key]
         cls = ' class="subh"' if key in SUB_METRICS else ""
         ths.append(f'<th{cls}>{e(label)}<span class="basis">{e(basis)}</span></th>')
@@ -253,30 +274,36 @@ def _cut_head(first: str, delta_note: str) -> str:
     return f'<thead><tr><th class="lab">{e(first)}</th>{"".join(ths)}</tr></thead>'
 
 
-def _cut_row(label: str, cur: dict, base: dict, cls: str = "") -> str:
+def _cut_row(label: str, cur: dict, base: dict, cls: str = "", cols=None) -> str:
     tds = []
-    for key, has_d in CUT_COLS:
+    for key, has_d in (cols or CUT_COLS):
         tds.append(f"<td>{fmt(key, cur[key])}</td>")
         if has_d:
             tds.append(td_delta(key, cur[key], base[key]))
     return f'<tr class="{cls}"><td class="lab">{e(label)}</td>{"".join(tds)}</tr>'
 
 
-def cut_section(cube: Cube, cut: str) -> str:
+def cut_section(cube: Cube, cut: str, cols=None, gid: str | None = None,
+                default: str = "WTD") -> str:
+    """One table per window for a cut. A column that is blank in every row of
+    a table (DAP by order type, rain by vehicle) is left out of that table."""
+    cols, gid = (cols or CUT_COLS), (gid or cut)
     radios, tabs, panes = [], [], []
-    for i, (cur, base, title, versus) in enumerate(WINS):
-        rid = f"w-{cut}-{cur}"
-        chk = " checked" if cur == "WTD" else ""
-        radios.append(f'<input type="radio" class="r r-{cur}" name="w-{cut}" id="{rid}"{chk}>')
+    for cur, base, title, versus in WINS:
+        rid = f"w-{gid}-{cur}"
+        chk = " checked" if cur == default else ""
+        radios.append(f'<input type="radio" class="r r-{cur}" name="w-{gid}" id="{rid}"{chk}>')
         tabs.append(f'<label class="l-{cur}" for="{rid}">{e(title)}</label>')
-        rows = [_cut_row(cube.label(cut, k), cube.cell(cur, cut, k), cube.cell(base, cut, k))
+        data = [(cube.label(cut, k), cube.cell(cur, cut, k), cube.cell(base, cut, k), "")
                 for k in cube.members(cut)]
-        rows.append(_cut_row("Tier 1 total", cube.cell(cur), cube.cell(base), "tot"))
+        data.append(("Tier 1 total", cube.cell(cur), cube.cell(base), "tot"))
+        live = [(k, d) for k, d in cols if any(r[1][k] is not None for r in data[:-1])]
+        rows = [_cut_row(lab, c, b, cls, live) for lab, c, b, cls in data]
         panes.append(
             f'<div class="pane p-{cur}"><div class="cap">{e(title)}: '
             f'{e(win_label(cube, cur))} · change is vs {e(versus)} '
             f'({e(win_label(cube, base))})</div><div class="scroll"><table class="grid">'
-            f'{_cut_head(CUTS[cut], "vs " + versus)}<tbody>{"".join(rows)}</tbody>'
+            f'{_cut_head(CUTS[cut], "vs " + versus, live)}<tbody>{"".join(rows)}</tbody>'
             f'</table></div></div>')
     return (f'<div class="cut">{"".join(radios)}<div class="tabs">{"".join(tabs)}</div>'
             f'{"".join(panes)}</div>')
@@ -328,15 +355,16 @@ def reasons_section(cube: Cube) -> str:
             f'{"".join(panes)}</div>')
 
 
-def strip(cube: Cube) -> str:
+def strip(cube: Cube, cols=None) -> str:
+    cols = cols or STRIP_COLS
     ths = "".join(f'<th{" class=subh" if k in SUB_METRICS else ""}>{e(META[k][1])}'
-                  f'<span class="basis">{e(META[k][2])}</span></th>' for k in STRIP_COLS)
+                  f'<span class="basis">{e(META[k][2])}</span></th>' for k in cols)
     rows = []
     for d in cube.p.strip_days:
         c = cube.cell(f"DAY|{d.isoformat()}")
         cls = "sun" if d.weekday() == 6 else ("wk" if d.weekday() == 0 else "")
         rows.append(f'<tr class="{cls}"><td class="lab">{d.strftime("%a %d %b")}</td>'
-                    + "".join(f"<td>{fmt(k, c[k])}</td>" for k in STRIP_COLS) + "</tr>")
+                    + "".join(f"<td>{fmt(k, c[k])}</td>" for k in cols) + "</tr>")
     return (f'<div class="scroll"><table class="grid"><thead><tr><th class="lab">Day</th>'
             f'{ths}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
@@ -377,6 +405,32 @@ DEFINITIONS = [
      "card 55612 also reads a dev sandbox table here; this report does not, so its "
      "Stockout / Missed split can differ slightly from that card. A schedule booking "
      "cancelled before matchmaking starts has no batch, so it counts as Stockout."),
+    ("Effective fulfilment %",
+     "Completed orders ÷ (Demand − customer-attributed cancellations), where the "
+     "cancellations removed are CADF and CBDF orders whose cancel reason is attributed to "
+     "the customer. It asks how often Porter and its partners delivered when the customer "
+     "did not withdraw. <b>This is not an hcv-data or dashboard 6406 metric</b>; it is "
+     "carried over from the marketplace ops report and shown beside Fulfilment %, never "
+     "instead of it."),
+    ("Demand per DAP",
+     "Orders placed ÷ active partner-days, over the days of the window that have DAP "
+     "loaded. A higher value means each active partner faces more orders (tighter supply). "
+     "Not split by order type."),
+    ("Rain",
+     "From <code>core.fact_weather_x_demand_data</code> (cluster × 15 minutes). A city's "
+     "daily rain is the mean of its clusters' daily totals; a window or the Tier 1 total is "
+     "the mean across city-days, so it reads as the average city's day. <b>Time raining</b> "
+     "is the share of 15-minute intervals with more than 0.1 mm. Rain belongs to a city, so "
+     "it is not shown by vehicle or order type."),
+    ("Surge",
+     "<code>FO_FLAT_SURGE</code> on a completed order is signed. <b>Flat surge</b> is the sum "
+     "of its positive values per completed order. <b>Flat reduction</b> is the sum of its "
+     "negative values, shown as a positive amount per completed order; the business meaning "
+     "of a negative value has not been confirmed with the table owner. <b>AOV excl. flat "
+     "adjustments</b> is (Revenue − flat surge + flat reduction) ÷ completed orders. "
+     "<b>Orders with surge multiplier</b> is the share of completed orders with "
+     "<code>FO_SURGE_MULTIPLIER &gt; 1</code>. The rupee value of multiplier surge is not on "
+     "the order mart, so it is still inside AOV excl. flat adjustments."),
     ("CBDF by attribution",
      "The same CBDF orders, split a second way: by the attribution of the cancel reason "
      "recorded on the order (customer or porter), as dashboard card 60002 does. CBDF orders "
@@ -477,6 +531,8 @@ td.b{color:var(--mute)}
 td.d,.kd{font-weight:600}
 .pos{color:var(--pos);background:var(--posbg)}.neg{color:var(--neg);background:var(--negbg)}
 .flat{color:var(--mute)}
+tr.grp td,tr.grp td.lab{background:var(--band);color:var(--navy);font-weight:650;
+font-size:12.5px;position:static}
 tr.tot td{background:var(--band);font-weight:650;border-top:2px solid var(--navy)}
 tr.tot td.lab{background:var(--band)}
 tr.tot td.pos{background:var(--posbg)}tr.tot td.neg{background:var(--negbg)}
@@ -553,6 +609,11 @@ def build(cube: Cube, install: dict, status: str) -> str:
 <p class="lead">Tier 1 total, every metric, in each window beside its like-for-like comparison. Indented rows are parts of the row above them.</p>
 {scorecard(cube)}
 {cuts_html}
+<h2>Liquidity, weather and pricing</h2>
+<p class="lead">The outcome (Fulfilment % and Effective fulfilment %) beside three things that can move it: how many orders each active partner faces, rain, and price. This section is descriptive. It shows what moved together and does not say how much of a change each one caused; that decomposition is planned and not built yet.</p>
+{cut_section(cube, "CITY", CONTEXT_COLS, "CTX", "MTD")}
+<p class="lead" style="margin-top:14px">The same measures for the Tier 1 total, by day.</p>
+{strip(cube, CONTEXT_STRIP)}
 <h2>Cancel reasons</h2>
 <p class="lead">Tier 1 total. Every cancelled order, by the reason recorded on it, whether it was cancelled before or after a driver was found, and who the reason is attributed to. The {REASON_TOP} largest reasons month to date are listed; the rest are grouped.</p>
 {reasons_section(cube)}

@@ -49,9 +49,9 @@ def manifest_for(p: Periods) -> dict:
 
 def order_row(d, city, vm, ot, demand=10, completed=6, cadf=2, cbdf=2, rev=6000.0):
     # D CITY VM OT N_ROWS DEMAND ALLOCATED COMPLETED CADF cust partner porter CBDF SO MO
-    # REVENUE CBDF_CUSTOMER CBDF_PORTER
+    # REVENUE CBDF_CUSTOMER CBDF_PORTER SURGE N_SURGED N_MULT FLAT_CUT N_FLAT_CUT
     return [d, city, vm, ot, demand, demand, completed + cadf, completed, cadf,
-            1, 1, 0, cbdf, 1, cbdf - 1, rev, 1, 0]
+            1, 1, 0, cbdf, 1, cbdf - 1, rev, 1, 0, 300.0, 2, 3, 60.0, 1]
 
 
 def synth(p: Periods, data: pathlib.Path) -> dict:
@@ -85,6 +85,10 @@ def synth(p: Periods, data: pathlib.Path) -> dict:
              for i in range((b - a).days + 1) for c in ("1", "2") for vm in ("9ft", "14ft")]
     (data / "hcv_daily_dap.json").write_text(
         mcp_json(hcvlib.REQUIRED_COLS["daily_dap"] + [m["tags"]["daily_dap"]], drows))
+    rrows = [[(a + _dt.timedelta(days=i)).isoformat(), c, 2.0 if c == "1" else 4.0, 10, 5.0]
+             for i in range((b - a).days + 1) for c in ("1", "2")]
+    (data / "hcv_daily_rain.json").write_text(
+        mcp_json(hcvlib.REQUIRED_COLS["daily_rain"] + [m["tags"]["daily_rain"]], rrows))
     arows = []
     for per in p.period_keys():
         arows.append([per, "ALL", "ALL", None, 500, 12, 60])
@@ -277,6 +281,27 @@ class TestCube(unittest.TestCase):
         for win in ("D1", "WTD", "MTD", "LMTD"):
             s = c.sums(c.dates(win))
             self.assertAlmostEqual(sum(c.reason_counts(win).values()), s["CADF"] + s["CBDF"])
+
+    def test_effective_fulfilment_and_outcome_switch(self):
+        s = {"DEMAND": 200, "COMPLETED": 120, "CADF_CUSTOMER": 20, "CBDF_CUSTOMER": 30}
+        self.assertEqual(metrics.outcome(s, "ff_pct"), 60.0)
+        self.assertEqual(metrics.outcome(s, "eff_pct"), 80.0)       # 120 / (200 - 50)
+        self.assertEqual(metrics.derive(s)["eff_pct"], 80.0)
+        self.assertIsNone(metrics.outcome({"DEMAND": 0}, "eff_pct"))
+        self.assertIn(metrics.DEFAULT_OUTCOME, metrics.OUTCOMES)
+
+    def test_context_metrics(self):
+        c = self.cube
+        m = c.cell("MTD")
+        s = c.sums(c.dates("MTD"))
+        self.assertAlmostEqual(m["rain_mm"], 3.0)                    # mean of 2.0 and 4.0
+        self.assertAlmostEqual(c.cell("MTD", "CITY", "1")["rain_mm"], 2.0)
+        self.assertIsNone(c.cell("MTD", "VM", "9ft")["rain_mm"])
+        self.assertAlmostEqual(m["demand_per_dap"], s["DEMAND"] / (20 * len(c.dates("MTD"))))
+        self.assertIsNone(c.cell("MTD", "OT", "SCHEDULE")["demand_per_dap"])
+        self.assertAlmostEqual(
+            m["aov_ex_surge"] + m["surge_per_order"] - m["cut_per_order"], m["aov"])
+        self.assertEqual(metrics.delta("rain_mm", 3.0, 1.0), (2.0, "mm"))
 
     def test_deltas(self):
         self.assertEqual(metrics.delta("ff_pct", 60.0, 57.5), (2.5, "pp"))

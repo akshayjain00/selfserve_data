@@ -37,7 +37,8 @@ ORDER_TYPE_SQL = """CASE
 # Composable columns of daily_orders (all plain sums over one-row-per-order).
 SUM_KEYS = ["DEMAND", "ALLOCATED", "COMPLETED", "CADF", "CADF_CUSTOMER",
             "CADF_PARTNER", "CADF_PORTER", "CBDF", "CBDF_SO", "CBDF_MO", "REVENUE",
-            "CBDF_CUSTOMER", "CBDF_PORTER"]
+            "CBDF_CUSTOMER", "CBDF_PORTER", "SURGE", "N_SURGED", "N_MULT",
+            "FLAT_CUT", "N_FLAT_CUT"]
 
 # The Snowflake MCP truncates a result at ~468 KB (measured 2026-11-27: 4,079 of
 # 4,274 rows came back). daily_orders is therefore emitted in date chunks; the
@@ -48,6 +49,7 @@ REQUIRED_COLS = {
     "daily_orders": ["D", "CITY", "VM", "OT", "N_ROWS"] + SUM_KEYS,
     "daily_reasons": ["D", "STAGE", "ATTRIBUTION", "REASON", "ORDERS"],
     "daily_dap": ["D", "CITY", "VM", "DAP", "DAP_DRIVERS"],
+    "daily_rain": ["D", "CITY", "RAIN_MM", "N_CLUSTERS", "WET_PCT"],
     "period_alloc": ["PERIOD", "CUT", "K", "LABEL", "ALLOC_N", "P50", "P90"],
 }
 
@@ -210,7 +212,9 @@ base AS (
         o.order_status                                          AS ST,
         GREATEST(COALESCE(som.NB, 0), COALESCE(fom.NB, 0))      AS NB,
         a.ATTRIBUTION                                           AS ATTRIBUTION,
-        o.FO_CUSTOMER_FARE_WITHOUT_PREVIOUS_DUE                 AS FARE
+        o.FO_CUSTOMER_FARE_WITHOUT_PREVIOUS_DUE                 AS FARE,
+        IFNULL(o.FO_FLAT_SURGE, 0)                              AS FLAT_SURGE,
+        IFNULL(o.FO_SURGE_MULTIPLIER, 1)                        AS MULT
     FROM {MART} o
     JOIN PROD_ELDORIA.CORE.DIM_GEO_REGIONS g ON g.geo_region_id = o.geo_region_id
     JOIN PROD_ELDORIA.CORE.DIM_VEHICLES v    ON v.vehicle_id = o.vehicle_id
@@ -235,6 +239,13 @@ SELECT
     COALESCE(SUM(IFF(ALLOC AND ST = 4, FARE, 0)), 0)            AS REVENUE,
     COUNT_IF(NOT ALLOC AND (ST = 5 OR ST IS NULL) AND ATTRIBUTION = 'customer') AS CBDF_CUSTOMER,
     COUNT_IF(NOT ALLOC AND (ST = 5 OR ST IS NULL) AND ATTRIBUTION = 'porter')   AS CBDF_PORTER,
+    -- FO_FLAT_SURGE is signed (measured 2026-11-30): positive = flat surge,
+    -- negative = a flat reduction. Kept apart; netting them would hide both.
+    COALESCE(SUM(IFF(ALLOC AND ST = 4 AND FLAT_SURGE > 0, FLAT_SURGE, 0)), 0)  AS SURGE,
+    COUNT_IF(ALLOC AND ST = 4 AND FLAT_SURGE > 0)               AS N_SURGED,
+    COUNT_IF(ALLOC AND ST = 4 AND MULT > 1)                     AS N_MULT,
+    COALESCE(SUM(IFF(ALLOC AND ST = 4 AND FLAT_SURGE < 0, -FLAT_SURGE, 0)), 0) AS FLAT_CUT,
+    COUNT_IF(ALLOC AND ST = 4 AND FLAT_SURGE < 0)               AS N_FLAT_CUT,
     1 AS "{tag(name, p)}"
 FROM base
 GROUP BY 1, 2, 3, 4
@@ -298,6 +309,42 @@ GROUP BY 1, 2, 3
 ORDER BY 1, 2, 3"""
 
 
+def sql_daily_rain(p: Periods) -> str:
+    """City-day rainfall for Tier 1 (the reference pipeline's method).
+
+    The source is cluster x 15-minute. A city's daily rainfall is the MEAN of
+    its per-cluster daily totals; summing across clusters would multiply
+    rainfall by the number of clusters. WET_PCT is the share of 15-minute
+    intervals with more than 0.1 mm.
+    """
+    a, b = p.date_range()
+    return f"""WITH cl AS (
+    SELECT
+        w.GEO_REGION_ID                     AS CITY,
+        DATE(w.MINUTE_15_BUCKET)            AS D,
+        w.CLUSTER_ID                        AS CLUSTER_ID,
+        SUM(w.PRECIP_MM_15MIN)              AS MM,
+        COUNT(*)                            AS N_15MIN,
+        COUNT_IF(w.PRECIP_MM_15MIN > 0.1)   AS N_WET_15MIN
+    FROM PROD_ELDORIA.CORE.FACT_WEATHER_X_DEMAND_DATA w
+    JOIN PROD_ELDORIA.CORE.DIM_GEO_REGIONS g ON g.geo_region_id = w.GEO_REGION_ID
+    WHERE g.tier = '{TIER}'
+      AND DATE(w.MINUTE_15_BUCKET) >= '{a.isoformat()}'
+      AND DATE(w.MINUTE_15_BUCKET) <= '{b.isoformat()}'
+    GROUP BY 1, 2, 3
+)
+SELECT
+    D,
+    CITY,
+    ROUND(AVG(MM), 3)                                              AS RAIN_MM,
+    COUNT(DISTINCT CLUSTER_ID)                                     AS N_CLUSTERS,
+    ROUND(SUM(N_WET_15MIN) / NULLIF(SUM(N_15MIN), 0) * 100.0, 3)   AS WET_PCT,
+    1 AS "{tag('daily_rain', p)}"
+FROM cl
+GROUP BY 1, 2
+ORDER BY 1, 2"""
+
+
 def sql_period_alloc(p: Periods) -> str:
     """Allocation-time percentiles per window x one-way cut (non-composable).
 
@@ -348,6 +395,7 @@ def queries_for(p: Periods) -> dict[str, str]:
     for n, rng in reasons_chunks(p).items():
         out[n] = sql_daily_reasons(p, n, rng)
     out["daily_dap"] = sql_daily_dap(p)
+    out["daily_rain"] = sql_daily_rain(p)
     out["period_alloc"] = sql_period_alloc(p)
     return out
 

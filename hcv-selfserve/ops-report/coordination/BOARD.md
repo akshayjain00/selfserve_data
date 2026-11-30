@@ -1,6 +1,6 @@
 # BOARD — HCV intracity ops report: current state & handoff
 # Mutable, single-writer (orchestrator). Decisions are referenced by ID; see DECISIONS.md.
-Updated: 2026-11-27 21:05 IST (orchestrator)
+Updated: 2026-11-30 13:15 IST (orchestrator)
 
 **Goal:** a daily, self-contained HTML ops report for Porter HCV intracity (Tier 1, 9ft and
 above): yesterday, week to date, month to date. Re-run instructions: [../SKILL.md](../SKILL.md).
@@ -13,17 +13,23 @@ SEQUENTIAL — one deep build whose steps need each other's live output (D-001).
 - blind-checker (done) — review of the built HTML against the hcv-data definitions, given only
   the spec, the SQL and the raw exports → no HIGH; findings and dispositions in D-013 to D-018
 
-## Done-when status
-1. Pipeline produces `docs/YYYY-MM-DD-hcv-intracity-ops-report.html` — **DELIVERED**
-   (`docs/2026-11-27-hcv-intracity-ops-report.html`, data to 2026-11-26; 5 queries, all exports
-   validated; 21 tests pass; status `reviewed`).
-2. One-week reconciliation vs dashboard 6406 card SQL — **DELIVERED**
-   (`docs/2026-11-27-reconciliation-dashboard-6406.md`, week 2026-11-16 to 2026-11-22).
-3. Blind checker review — **DELIVERED** (D-013): no HIGH, 1,461 of 1,461 cells reproduced.
-4. `SKILL.md` — **DELIVERED**.
+## Done-when status (original brief)
+All four delivered on 2026-11-27 (D-013). Since then the scope has grown at the owner's request:
+
+| Phase | Status |
+|---|---|
+| CBDF by attribution, cancel-reason section (D-020, D-021) | DELIVERED 2026-11-28 |
+| Effective fulfilment %, liquidity / weather / pricing context (D-024, D-025) | DELIVERED 2026-11-30 |
+| Blind check of the page with those additions | IN PROGRESS (second checker, launched 2026-11-30) |
+| Full driver decomposition, Tier 1 total and Tier 2 total | PLANNED — docs/ROADMAP.md, Phase 4 |
+
+Latest report: `docs/2026-11-30-hcv-intracity-ops-report.html` (data to 2026-11-29, 9 queries,
+26 tests pass, status `draft` until the second blind check is dispositioned).
 
 ## Pending / next
-1. All four done-when items are delivered. Only owner decisions remain: see "Open for the owner".
+1. Disposition the second blind check: fix any HIGH, name its class, add the author-side check,
+   re-run every check, log in DECISIONS, then rebuild with `--status reviewed`.
+2. Phase 4 needs five owner choices before any build: listed in docs/ROADMAP.md.
 
 ## Shared context (facts the work depends on)
 - Branch `hcv-ops-report` of `~/dev/selfserve` (remote `akshayjain00/selfserve_data`), cut from
@@ -53,6 +59,8 @@ SEQUENTIAL — one deep build whose steps need each other's live output (D-001).
 - DAP carries the intracity vehicle filter (D-007) — undo: drop `INTRACITY_SQL` from `sql_daily_dap`.
 
 ## Open for the owner
+- Phase 4 choices (frames, Tier 2 scope, dip-day rule, numpy, price term): docs/ROADMAP.md.
+- Meaning of a negative `FO_FLAT_SURGE`: needs the table owner.
 - An ex-dip month comparison (checker M1) would be a new window; not built without approval.
 - Revenue gap vs card 55587 (0.68%): accept as-is, or investigate the two fare sources?
 - Whether to merge the branch / open a PR, and whether and with whom to share the report.

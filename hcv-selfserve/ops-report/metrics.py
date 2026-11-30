@@ -27,6 +27,7 @@ METRICS = [
     ("demand", "Demand", "orders placed", "count", +1),
     ("alloc_pct", "Allocated %", "% of demand", "pct", +1),
     ("ff_pct", "Fulfilment %", "% of demand", "pct", +1),
+    ("eff_pct", "Effective fulfilment %", "% of demand excl. customer cancels", "pct", +1),
     ("cadf_pct", "CADF %", "% of demand", "pct", -1),
     ("cadf_customer_pct", "customer", "% of demand", "pct", -1),
     ("cadf_partner_pct", "partner", "% of demand", "pct", -1),
@@ -42,7 +43,35 @@ METRICS = [
     ("dap", "DAP", "partners per day", "dap", +1),
     ("alloc_p50", "Alloc time P50", "order placed → accepted", "time", -1),
     ("alloc_p90", "Alloc time P90", "order placed → accepted", "time", -1),
+    # Context: read beside the outcome, never coloured good or bad.
+    ("demand_per_dap", "Demand per DAP", "orders placed per active partner-day", "ratio", 0),
+    ("rain_mm", "Rain", "mm per city-day", "mm", 0),
+    ("wet_pct", "Time raining", "% of the day, city average", "pct", 0),
+    ("aov_ex_surge", "AOV excl. flat adjustments", "₹ per completed order", "aov", 0),
+    ("surge_per_order", "Flat surge", "₹ per completed order", "aov", 0),
+    ("surged_pct", "Orders with flat surge", "% of completed orders", "pct", 0),
+    ("cut_per_order", "Flat reduction", "₹ per completed order", "aov", 0),
+    ("cut_pct", "Orders with flat reduction", "% of completed orders", "pct", 0),
+    ("mult_pct", "Orders with surge multiplier", "% of completed orders", "pct", 0),
 ]
+CONTEXT_METRICS = ["demand_per_dap", "rain_mm", "wet_pct", "aov_ex_surge",
+                   "surge_per_order", "surged_pct", "cut_per_order", "cut_pct", "mult_pct"]
+
+# Outcome metrics a driver analysis can be pointed at. Effective fulfilment is
+# the reference pipeline's EFF (customer-attributed cancels leave the
+# denominator); it is NOT an hcv-data metric. Fulfilment % is the fallback.
+OUTCOMES = {
+    "eff_pct": {"num": ["COMPLETED"], "den_minus": ["CADF_CUSTOMER", "CBDF_CUSTOMER"]},
+    "ff_pct": {"num": ["COMPLETED"], "den_minus": []},
+}
+DEFAULT_OUTCOME = "eff_pct"
+
+
+def outcome(s: dict, key: str = DEFAULT_OUTCOME):
+    """An OUTCOMES metric from sums; None when the denominator is empty."""
+    o = OUTCOMES[key]
+    den = (s.get("DEMAND") or 0) - sum(s.get(k, 0) for k in o["den_minus"])
+    return (100.0 * sum(s.get(k, 0) for k in o["num"]) / den) if den > 0 else None
 META = {m[0]: m for m in METRICS}
 SUB_METRICS = {"cadf_customer_pct", "cadf_partner_pct", "cadf_porter_pct",
                "cbdf_so_pct", "cbdf_mo_pct", "cbdf_customer_pct", "cbdf_porter_pct",
@@ -75,6 +104,14 @@ def derive(s: dict, days: float = 1.0) -> dict:
                                      - s.get("CBDF_PORTER", 0)) / d) if d else None),
         "revenue": (rev / days) if d else None,
         "aov": (rev / comp) if comp else None,
+        "eff_pct": outcome(s, "eff_pct"),
+        "aov_ex_surge": ((rev - s.get("SURGE", 0) + s.get("FLAT_CUT", 0)) / comp
+                         if comp else None),
+        "cut_per_order": (s.get("FLAT_CUT", 0) / comp) if comp else None,
+        "cut_pct": (100.0 * s.get("N_FLAT_CUT", 0) / comp) if comp else None,
+        "surge_per_order": (s.get("SURGE", 0) / comp) if comp else None,
+        "surged_pct": (100.0 * s.get("N_SURGED", 0) / comp) if comp else None,
+        "mult_pct": (100.0 * s.get("N_MULT", 0) / comp) if comp else None,
         "completed": (comp / days) if d else None,
     }
 
@@ -89,6 +126,8 @@ def delta(key: str, cur, base):
         return cur - base, "pp"
     if kind == "time":
         return cur - base, "s"
+    if kind == "mm":
+        return cur - base, "mm"
     if not base:
         return None, None
     return 100.0 * (cur - base) / base, "%"
@@ -126,6 +165,13 @@ class Cube:
         for r in load_export(data / "hcv_daily_dap.json"):
             self.dap[(r["D"], str(r["CITY"]), r["VM"])] = num(r["DAP"])
         self.dap_days = {k[0] for k in self.dap}
+
+        self.rain: dict[tuple, tuple] = {}       # (D, city) -> (mm, wet %)
+        rain_f = data / "hcv_daily_rain.json"
+        if rain_f.exists():
+            for r in load_export(rain_f):
+                self.rain[(r["D"], str(r["CITY"]))] = (num(r["RAIN_MM"]), num(r["WET_PCT"]))
+        self.rain_days = {k[0] for k in self.rain}
 
         self.alloc: dict[tuple, tuple] = {}
         self.city_names: dict[str, str] = {}
@@ -196,6 +242,30 @@ class Cube:
                   if key[0] in ds and (cut == "ALL" or key[{"CITY": 1, "VM": 2}[cut]] == k))
         return tot / len(covered)
 
+    def demand_per_dap(self, dates: list[str], cut: str = "ALL", k: str | None = None):
+        """Orders placed per active partner-day, over the days that have DAP."""
+        if cut == "OT":
+            return None
+        covered = [d for d in dates if d in self.dap_days]
+        dap = self.dap_avg(covered, cut, k) if covered else None
+        if not dap:
+            return None
+        return self.sums(covered, cut, k)["DEMAND"] / (dap * len(covered))
+
+    def rain_avg(self, dates: list[str], cut: str = "ALL", k: str | None = None):
+        """(mean mm, mean wet %) per city-day. Rain belongs to a city, so it is
+        blank for vehicle and order-type cuts."""
+        if cut in ("VM", "OT"):
+            return None, None
+        ds = set(dates)
+        vals = [v for (d, c), v in self.rain.items()
+                if d in ds and (cut == "ALL" or c == k)]
+        if not vals:
+            return None, None
+        wet = [v[1] for v in vals if v[1] is not None]
+        return (sum(v[0] for v in vals) / len(vals),
+                (sum(wet) / len(wet)) if wet else None)
+
     def _pctl(self, period: str, cut: str, k: str | None):
         n, p50, p90 = self.alloc.get((period, cut, "ALL" if cut == "ALL" else k),
                                      (None, None, None))
@@ -207,6 +277,8 @@ class Cube:
         dates = self.dates(win)
         out = derive(self.sums(dates, cut, k), days=len(dates) if win == "SW4" else 1.0)
         out["dap"] = self.dap_avg(dates, cut, k)
+        out["demand_per_dap"] = self.demand_per_dap(dates, cut, k)
+        out["rain_mm"], out["wet_pct"] = self.rain_avg(dates, cut, k)
         if win == "SW4":       # mean of the same-weekday percentiles that exist
             ps = [self._pctl(f"SWD|{d}", cut, k) for d in dates]
             for i, key in enumerate(("alloc_p50", "alloc_p90")):

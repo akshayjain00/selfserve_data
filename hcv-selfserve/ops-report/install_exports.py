@@ -14,6 +14,7 @@ the reason and exits non-zero. Checks, per export:
   * daily_reasons: dates as above, one row per key, and per day and stage the
     reasons add up exactly to the CADF / CBDF of daily_orders (cross-export)
   * daily_dap: dates inside the run's range, one row per key
+  * daily_rain: dates inside the run's range, one row per key, no negative rain
   * period_alloc: every window of the manifest present, one row per key
 
 Conservation: rows read == rows installed; there is no row-level rejection —
@@ -123,6 +124,18 @@ def check_dap(rows: list[dict], rng: list[str]) -> list[str]:
     return out
 
 
+def check_rain(rows: list[dict], rng: list[str]) -> list[str]:
+    out = []
+    have = {r["D"] for r in rows}
+    if have - _dates(*rng):
+        out.append(f"dates outside {rng}: {sorted(have - _dates(*rng))[:5]}")
+    if _dupes(rows, ("D", "CITY")):
+        out.append("duplicate (D, CITY) keys")
+    if any(num(r["RAIN_MM"]) is None or num(r["RAIN_MM"]) < 0 for r in rows):
+        out.append("blank or negative RAIN_MM")
+    return out
+
+
 def check_alloc(rows: list[dict], periods: list[str]) -> list[str]:
     out = []
     have = {r["PERIOD"] for r in rows if r["CUT"] == "ALL"}
@@ -156,6 +169,8 @@ def validate(name: str, text: str, manifest: dict) -> tuple[list[dict], list[str
         probs += check_reasons(rows, manifest["reasons_chunks"][name])
     elif name == "daily_dap":
         probs += check_dap(rows, manifest["date_range"])
+    elif name == "daily_rain":
+        probs += check_rain(rows, manifest["date_range"])
     elif name == "period_alloc":
         probs += check_alloc(rows, manifest["periods"])
     return rows, probs
@@ -199,12 +214,14 @@ def main() -> None:
             stale.unlink()
         for name, f in ok.items():
             shutil.copy2(f, data / f"hcv_{name}.json")
-        # DAP lands late: a missing newest day is a caveat, not a refusal.
-        dap_rows, _ = parse_export((data / "hcv_daily_dap.json").read_text())
-        last = max(r["D"] for r in dap_rows)
-        if last < manifest["analysis_end"]:
-            warnings.append(f"daily_dap: newest day is {last}, analysis ends "
-                            f"{manifest['analysis_end']} — DAP is averaged over covered days")
+        # DAP and weather land late: a missing newest day is a caveat, not a refusal.
+        for nm, what in (("daily_dap", "DAP"), ("daily_rain", "rain")):
+            late_rows, _ = parse_export((data / f"hcv_{nm}.json").read_text())
+            last = max(r["D"] for r in late_rows)
+            if last < manifest["analysis_end"]:
+                warnings.append(f"{nm}: newest day is {last}, analysis ends "
+                                f"{manifest['analysis_end']} — {what} is averaged over "
+                                "covered days")
         (data / "install_report.json").write_text(json.dumps({
             "analysis_end": manifest["analysis_end"],
             "installed_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
