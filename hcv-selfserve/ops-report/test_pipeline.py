@@ -37,7 +37,7 @@ def manifest_for(p: Periods) -> dict:
     return {
         "analysis_end": p.analysis_end.isoformat(),
         "date_range": [a.isoformat(), b.isoformat()],
-        "periods": p.period_keys(), "queries": list(qs),
+        "periods": p.period_keys(), "queries": list(qs), "labels": p.labels,
         "tags": {n: hcvlib.tag(n, p) for n in qs},
         "required_cols": {n: hcvlib.required_cols(n) for n in qs},
         "orders_chunks": {n: [x.isoformat(), y.isoformat()]
@@ -351,6 +351,71 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(br.f_delta(-3.6, "rs"), "−₹4")
         self.assertEqual(br.d_cls("ff_pct", -0.3, "pp", margin=0.4), "flat")
         self.assertEqual(br.d_cls("ff_pct", -0.5, "pp", margin=0.4), "neg")
+
+
+class TestCharts(unittest.TestCase):
+    """Charts are drawn from the same cube as the tables (D-030): a mark's
+    value is the cube's value, a blank is a gap, the page carries no script."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.p = Periods(_dt.date(2026, 11, 26))
+        cls.tmp = pathlib.Path(tempfile.mkdtemp())
+        synth(cls.p, cls.tmp)
+        cls.cube = metrics.Cube(cls.tmp)
+
+    def test_outcome_parts_add_up_to_demand(self):
+        import charts
+        c = self.cube
+        for win in ("D1", "WTD", "MTD"):
+            for cut, k in [("ALL", None)] + [(cut, k) for cut in ("VM", "OT", "CITY")
+                                             for k in c.members(cut)]:
+                s = c.sums(c.dates(win), cut, k)
+                parts = charts.outcome_parts(s)
+                self.assertEqual(sum(n for _, n in parts), s["DEMAND"], f"{win} {cut} {k}")
+                self.assertTrue(all(n >= 0 for _, n in parts))
+        with self.assertRaises(ValueError):           # parts larger than demand are refused
+            charts.outcome_parts({"DEMAND": 10, "COMPLETED": 8, "CADF": 2, "CBDF": 1})
+
+    def test_blank_is_a_gap_not_zero(self):
+        import charts
+        d = charts.line_path([1.0, None, 3.0, 4.0], 0.0, 4.0)
+        self.assertEqual(d.count("M"), 2)              # the line breaks at the blank
+        self.assertEqual(charts.line_path([None, None], 0.0, 1.0), "")
+
+    def test_mark_titles_carry_the_table_values(self):
+        import build_report as br
+        import charts
+        c = self.cube
+        html = charts.month_trend(c)
+        for d in c.dates("MTD"):
+            v = c.cell(f"DAY|{d}")["demand"]
+            self.assertIn(br.fmt("demand", v), html)
+        strip = charts.small_multiples(c)
+        last = c.cell(f"DAY|{c.p.strip_days[-1].isoformat()}")
+        for k in charts.SPARK_KEYS:
+            if last[k] is not None:
+                self.assertIn(br.fmt(k, last[k]), strip)
+
+    def test_dip_runs_group_consecutive_flagged_days(self):
+        import charts
+        c = metrics.Cube(self.tmp)
+        ds = c.dates("MTD")[5:8]
+        for k in [k for k in c.orders if k[0] in ds]:
+            c.orders[k] = dict(c.orders[k], DEMAND=c.orders[k]["DEMAND"] * 0.3)
+        runs = charts.dip_runs(c)
+        self.assertEqual(len(runs), 1)
+        self.assertEqual([x[0] for x in runs[0]], ds)
+        self.assertEqual(charts.dip_runs(self.cube), [])
+
+    def test_page_has_charts_and_no_script(self):
+        import build_report as br
+        install = {"exports": {}, "installed_at": "test"}
+        page = br.build(self.cube, install, "draft")
+        self.assertNotIn("<script", page)
+        self.assertGreaterEqual(page.count("<svg"), 3)
+        self.assertNotIn(">None<", page)
+        self.assertNotIn("nan<", page)
 
 
 if __name__ == "__main__":

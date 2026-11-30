@@ -1,6 +1,6 @@
 # BOARD — HCV intracity ops report: current state & handoff
 # Mutable, single-writer (orchestrator). Decisions are referenced by ID; see DECISIONS.md.
-Updated: 2026-11-30 13:15 IST (orchestrator)
+Updated: 2026-11-30 (orchestrator) — visual pass in progress (D-030)
 
 **Goal:** a daily, self-contained HTML ops report for Porter HCV intracity (Tier 1, 9ft and
 above): yesterday, week to date, month to date. Re-run instructions: [../SKILL.md](../SKILL.md).
@@ -27,6 +27,7 @@ Latest report: `docs/2026-11-30-hcv-intracity-ops-report.html` (data to 2026-11-
 29 tests pass, status `reviewed`; fixes made after the check were not blind-checked again).
 
 ## Pending / next
+0. Visual and readability pass (D-030): IN PROGRESS. Pass criteria: every pre-existing table cell's text identical before/after (SVG stripped); each chart mark's value equals the cube cell; blank renders as a gap; no `<script>`; prints with panes expanded; blind check before circulation.
 1. Phase 4 needs five owner choices before any build: listed in docs/ROADMAP.md.
 
 ## Shared context (facts the work depends on)

@@ -22,6 +22,7 @@ from decimal import ROUND_HALF_UP, Decimal
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import charts  # noqa: E402
 from hcvlib import ORDER_TYPES  # noqa: E402
 from metrics import (ALLOC_COV_MIN, CONTEXT_METRICS, CUTS, META, METRICS,  # noqa: E402
                      MIN_N_CHANGE, P_MIN_N, PAIR, SUB_METRICS, UNUSUAL_TOL, Cube, delta)
@@ -270,7 +271,7 @@ def headline(cube: Cube) -> str:
         odd = len(cube.unusual_days(cube.dates(cur))) + len(cube.unusual_days(cube.dates(base)))
         if odd:
             rows.append(f'<div class="warn">This comparison includes {odd} unusual-demand '
-                        'day(s) across the two windows. See the notes at the top.</div>')
+                        'day(s) across the two windows. See the reading notes.</div>')
         cards.append(
             f'<div class="card"><div class="ct">{e(title)}</div>'
             f'<div class="cw">{e(win_label(cube, cur))}</div>{"".join(rows)}'
@@ -328,7 +329,7 @@ def _cut_row(label: str, cur: dict, base: dict, cls: str = "", cols=None) -> str
 
 
 def cut_section(cube: Cube, cut: str, cols=None, gid: str | None = None,
-                default: str = "WTD") -> str:
+                default: str = "WTD", bars: bool = False) -> str:
     """One table per window for a cut. A column that is blank in every row of
     a table (DAP by order type, rain by vehicle) is left out of that table."""
     cols, gid = (cols or CUT_COLS), (gid or cut)
@@ -343,10 +344,14 @@ def cut_section(cube: Cube, cut: str, cols=None, gid: str | None = None,
         data.append(("Tier 1 total", cube.cell(cur), cube.cell(base), "tot"))
         live = [(k, d) for k, d in cols if any(r[1][k] is not None for r in data[:-1])]
         rows = [_cut_row(lab, c, b, cls, live) for lab, c, b, cls in data]
+        fig = charts.outcome_bars(
+            [(cube.label(cut, k), cube.sums(cube.dates(cur), cut, k), "")
+             for k in cube.members(cut)]
+            + [("Tier 1 total", cube.sums(cube.dates(cur)), "tot")]) if bars else ""
         panes.append(
             f'<div class="pane p-{cur}"><div class="cap">{e(title)}: '
             f'{e(win_label(cube, cur))} · change is vs {e(versus)} '
-            f'({e(win_label(cube, base))})</div><div class="scroll"><table class="grid">'
+            f'({e(win_label(cube, base))})</div>{fig}<div class="scroll"><table class="grid">'
             f'{_cut_head(CUTS[cut], "vs " + versus, live)}<tbody>{"".join(rows)}</tbody>'
             f'</table></div></div>')
     return (f'<div class="cut">{"".join(radios)}<div class="tabs">{"".join(tabs)}</div>'
@@ -367,15 +372,19 @@ def reasons_section(cube: Cube) -> str:
         tabs.append(f'<label class="l-{cur}" for="{rid}">{e(title)}</label>')
         c, b = cube.reason_counts(cur), cube.reason_counts(base)
         dc, db = cube.cell(cur)["demand"], cube.cell(base)["demand"]
+        listed = [c.get(k, 0) for k in top] + [sum(v for k, v in c.items() if k not in top)]
+        top_share = (100.0 * max(listed) / dc) if dc and listed else None
 
         def row(label, stage, attr, n_c, n_b, cls=""):
             pc = (100.0 * n_c / dc) if dc else None
             pb = (100.0 * n_b / db) if db else None
             v, u = delta("cadf_pct", pc, pb)
+            bar = (charts.share_bar(pc, top_share)
+                   if cls != "tot" and pc is not None and n_c else "")
             return (f'<tr class="{cls}"><td class="lab">{e(label)}</td>'
                     f'<td class="t">{e(stage)}</td><td class="t">{e(attr)}</td>'
                     f'<td>{f_int(n_c) if n_c else ""}</td>'
-                    f'<td>{f_pct(pc) if pc is not None and n_c else ""}</td>'
+                    f'<td>{bar}{f_pct(pc) if pc is not None and n_c else ""}</td>'
                     f'<td class="d {d_cls("cadf_pct", v, u)}">{f_delta(v, u)}</td></tr>')
 
         rows = [row(k[2], STAGE_LABEL[k[0]], ATTR_LABEL.get(k[1], k[1]),
@@ -610,6 +619,54 @@ footer{margin-top:26px;padding-top:10px;border-top:2px solid var(--navy);color:v
 font-size:12px}
 footer table{border-collapse:collapse;margin-top:6px}
 footer td,footer th{padding:2px 14px 2px 0;text-align:left;font-variant-numeric:tabular-nums}
+.pointer{margin:14px 0 0;padding:8px 14px;background:#fff8e6;border:1px solid #ecd9a0;
+border-radius:4px;font-size:13px}.pointer a{color:var(--navy)}
+.viz,.obfig,.tiles{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.viz{margin:10px 0 0;background:var(--bg);border:1px solid var(--line);border-radius:3px;
+padding:12px 16px 14px}
+.viz figcaption{font-size:13px;color:var(--mute);max-width:900px}
+.viz figcaption b{display:block;color:var(--ink);font-size:15px;font-weight:650;margin-bottom:2px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 2px;font-size:12px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:5px;
+vertical-align:-2px}
+.legend i.sw-band,rect.band{background:#fbecc4;fill:#fbecc4}
+.panel{margin-top:10px}.ptitle{font-weight:600;font-size:13px}
+.ptitle .basis{display:inline;margin-left:6px}
+.pbody{display:grid;grid-template-columns:56px 1fr;margin-top:16px}
+.yax{position:relative;height:120px;font-size:11px;color:var(--mute);
+font-variant-numeric:tabular-nums}
+.yax span{position:absolute;right:8px;transform:translateY(-50%);white-space:nowrap}
+.parea{position:relative}
+svg.plot{display:block;width:100%;height:120px;overflow:visible}
+line.grid{stroke:#e6e9ee;stroke-width:1}
+rect.hit{fill:transparent}rect.hit:hover{fill:rgba(27,54,93,.07)}
+.xax,.blab{position:relative;height:16px;font-size:11px;color:var(--mute)}
+.blab{position:absolute;top:-16px;left:0;right:0;color:#8a6100;font-weight:600}
+.xax span,.blab span{position:absolute;transform:translateX(-50%);white-space:nowrap;top:2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;
+margin:8px 0 12px}
+.tile{background:var(--bg);border:1px solid var(--line);border-radius:3px;padding:8px 10px}
+.tl{font-size:12.5px;font-weight:600}.tl .basis{color:var(--mute)}
+.tv{font-size:17px;font-weight:650;margin-top:2px}
+.tv span{font-size:11px;font-weight:400;color:var(--mute);margin-left:6px}
+.spark{position:relative;margin:4px 0 2px}.spark svg.plot{height:34px}
+.dot{position:absolute;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;
+background:#2a78d6;box-shadow:0 0 0 2px var(--bg)}
+.tr{font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums}
+.obfig{background:var(--bg);border:1px solid var(--line);border-radius:3px;padding:8px 12px 10px;
+margin-bottom:8px}
+.obnote{margin-left:auto}
+.ob{display:grid;grid-template-columns:110px 1fr 70px;gap:8px;align-items:center;
+padding:3px 0;font-size:12.5px}
+.ob.tot{border-top:1px solid var(--line);margin-top:3px;padding-top:6px;font-weight:650}
+.obl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.obn{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
+.obb{display:flex;gap:2px;height:18px}
+.obb i{display:flex;align-items:center;justify-content:center;min-width:0;border-radius:2px;
+font-style:normal;font-size:11px;font-weight:600;color:#fff;overflow:hidden}
+.cbar{display:inline-block;width:70px;height:8px;margin-right:8px;background:#f0f2f5;
+border-radius:2px;vertical-align:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.cbar i{display:block;height:100%;background:#2a78d6;border-radius:2px}
 @media (max-width:820px){.cards{grid-template-columns:1fr}.wrap{padding:10px 8px 32px}
 .about{grid-template-columns:1fr}dl.defs{grid-template-columns:1fr}
 table.grid td.lab,table.grid th.lab{max-width:130px;white-space:normal}}
@@ -623,13 +680,18 @@ def build(cube: Cube, install: dict, status: str) -> str:
     m = cube.m
     lab = m["labels"]
     nts = notes(cube)
-    notes_html = (f'<ul class="notes">{"".join(f"<li>{n}</li>" for n in nts)}</ul>'
-                  if nts else "")
+    notes_html = (f'<h2 id="notes">Reading notes</h2><ul class="notes">'
+                  f'{"".join(f"<li>{n}</li>" for n in nts)}</ul>' if nts else "")
+    pointer = (f'<p class="pointer"><b>{len(nts)} reading note{"s" if len(nts) != 1 else ""}'
+               f'</b> qualify the numbers on this page. '
+               f'<a href="#notes">Read them under the month chart</a>.</p>'
+               if nts else "")
     cut_lead = {"OT": '<p class="lead">For Schedule orders, “Stockout” mostly means the '
                 'booking was cancelled before matchmaking began, because no batch exists '
                 'until then. It is not on its own evidence of a supply shortage.</p>'}
     cuts_html = "".join(
-        f'<h2>By {e(CUTS[c].lower())}</h2>{cut_lead.get(c, "")}{cut_section(cube, c)}'
+        f'<h2>By {e(CUTS[c].lower())}</h2>{cut_lead.get(c, "")}'
+        f'{cut_section(cube, c, bars=True)}'
         for c in CUTS)
     defs = "".join(f"<dt>{e(t)}</dt><dd>{d}</dd>" for t, d in DEFINITIONS)
     exp_rows = "".join(
@@ -652,10 +714,14 @@ def build(cube: Cube, install: dict, status: str) -> str:
 <b>What to do with it</b><span>Find where demand, fulfilment or revenue moved, then use the vehicle, order-type and city cuts to see which part moved it.</span>
 <b>Status</b><span>{e(status)}</span>
 </div>
-{notes_html}
+{pointer}
 <h2>Headline</h2>
 <p class="lead">Tier 1 total. Each change is against the comparison named under the card.</p>
 {headline(cube)}
+<h2>Month at a glance</h2>
+<p class="lead">Tier 1 total, day by day.</p>
+{charts.month_trend(cube)}
+{notes_html}
 <h2>Scorecard</h2>
 <p class="lead">Tier 1 total, every metric, in each window beside its like-for-like comparison. Indented rows are parts of the row above them.</p>
 {scorecard(cube)}
@@ -666,10 +732,11 @@ def build(cube: Cube, install: dict, status: str) -> str:
 <p class="lead" style="margin-top:14px">The same measures for the Tier 1 total, by day.</p>
 {strip(cube, CONTEXT_STRIP)}
 <h2>Cancel reasons</h2>
-<p class="lead">Tier 1 total. Every cancelled order, by the reason recorded on it, whether it was cancelled before or after a driver was found, and who the reason is attributed to. The {REASON_TOP} largest reasons month to date are listed; the rest are grouped.</p>
+<p class="lead">Tier 1 total. Every cancelled order, by the reason recorded on it, whether it was cancelled before or after a driver was found, and who the reason is attributed to. The {REASON_TOP} largest reasons month to date are listed; the rest are grouped. The bar in the Share column is scaled to the largest row of that tab.</p>
 {reasons_section(cube)}
 <h2>Last 14 days</h2>
-<p class="lead">Tier 1 total by day. A heavier rule marks each Monday; Sundays are shaded.</p>
+<p class="lead">Tier 1 total by day. Each small chart has its own scale, so read its shape, not its height against its neighbours; the low and high under it give the range. The table below holds every value: a heavier rule marks each Monday and Sundays are shaded.</p>
+{charts.small_multiples(cube)}
 {strip(cube)}
 <h2>Definitions</h2>
 <p class="lead">Definitions follow the hcv-data reference for dashboard 6406. Where the HCV knowledge base disagrees, the choice made here is stated.</p>
