@@ -28,7 +28,7 @@ python3 gen_sql.py                    # writes sql/*.sql + sql/manifest.json
 python3 capture_exports.py            # tool output -> inbox/hcv_<name>.json
 python3 install_exports.py            # validate against the manifest -> data/
 python3 build_report.py               # -> docs/<run-date>-hcv-intracity-ops-report.html
-python3 test_pipeline.py              # 26 tests; run after any code change
+python3 test_pipeline.py              # 29 tests; run after any code change
 ```
 
 `gen_sql.py --target-date YYYY-MM-DD` re-creates a past run (the target date is the run date).
@@ -135,6 +135,8 @@ Windows (period math copied from the reference pipeline's `Periods`):
 | Effective fulfilment % is not an hcv-data metric | It is the reference's EFF, added on the owner's instruction (D-024). Keep it beside Fulfilment %, never instead of it. The outcome for any driver analysis is chosen through `metrics.OUTCOMES`. |
 | `FO_FLAT_SURGE` is signed | Positive is flat surge, negative is a flat reduction; never net them (D-026). |
 | The context section makes no causal claim and carries no good/bad colour | It is descriptive. The decomposition is planned, not built: see `docs/ROADMAP.md`. |
+| Pull every export of a run close together | A run whose exports were hours apart shipped a false allocation-time deterioration (D-028). Percentiles are now blanked below 95% acceptance-time coverage, and the installer warns. |
+| Week and month comparisons of DAP, demand per DAP and rain use the same days on both sides | A window missing its newest day was being set against a full one (D-029). |
 | Blank is not zero | A cell with no denominator renders empty. `build_report.py` refuses to write a page containing `None` or `nan`. |
 | Order-type and city keys carry no spaces in the exports | The mid-size capture path rebuilds a result from 4 KB chunks; codes keep that exact. |
 

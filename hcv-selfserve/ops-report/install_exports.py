@@ -222,6 +222,16 @@ def main() -> None:
                 warnings.append(f"{nm}: newest day is {last}, analysis ends "
                                 f"{manifest['analysis_end']} — {what} is averaged over "
                                 "covered days")
+        # Acceptance times can lag the order rows: say so at install time.
+        alloc_rows, _ = parse_export((data / "hcv_period_alloc.json").read_text())
+        ae = manifest["analysis_end"]
+        n = sum(num(r["ALLOC_N"]) for r in alloc_rows
+                if r["PERIOD"] == f"DAY|{ae}" and r["CUT"] == "ALL")
+        allocated = sum(num(r["ALLOCATED"]) for r in all_orders if r["D"] == ae)
+        if allocated and n / allocated < 0.95:
+            warnings.append(f"period_alloc: {n} of {allocated} allocated orders on {ae} have "
+                            "an acceptance time — re-pull period_alloc, or allocation time "
+                            "is blanked for windows below 95% coverage")
         (data / "install_report.json").write_text(json.dumps({
             "analysis_end": manifest["analysis_end"],
             "installed_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),

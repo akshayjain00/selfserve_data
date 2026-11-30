@@ -18,6 +18,9 @@ from collections import defaultdict
 from hcvlib import ORDER_TYPES, SUM_KEYS, Periods, load_export, num
 
 P_MIN_N = 30          # a percentile on fewer allocated orders is blanked
+ALLOC_COV_MIN = 0.95  # percentiles need acceptance times on this share of allocated orders
+MIN_N_CHANGE = 100    # a row with fewer orders than this on either side shows no change
+PAIR = {"WTD": "LWTD", "LWTD": "WTD", "MTD": "LMTD", "LMTD": "MTD"}
 UNUSUAL_TOL = 0.20    # a day this far from its same-weekday median is flagged
 
 CUTS = {"VM": "Vehicle", "OT": "Order type", "CITY": "City"}
@@ -37,10 +40,10 @@ METRICS = [
     ("cbdf_mo_pct", "Missed order", "% of demand", "pct", -1),
     ("cbdf_customer_pct", "customer-attributed", "% of demand", "pct", -1),
     ("cbdf_porter_pct", "porter-attributed", "% of demand", "pct", -1),
-    ("cbdf_other_pct", "no attribution", "% of demand", "pct", -1),
+    ("cbdf_other_pct", "no attribution", "% of demand", "pct", 0),
     ("revenue", "Revenue", "₹, completed orders", "money", +1),
     ("aov", "AOV", "₹ per completed order", "aov", 0),
-    ("dap", "DAP", "partners per day", "dap", +1),
+    ("dap", "DAP", "partners per day", "dap", 0),
     ("alloc_p50", "Alloc time P50", "order placed → accepted", "time", -1),
     ("alloc_p90", "Alloc time P90", "order placed → accepted", "time", -1),
     # Context: read beside the outcome, never coloured good or bad.
@@ -48,9 +51,9 @@ METRICS = [
     ("rain_mm", "Rain", "mm per city-day", "mm", 0),
     ("wet_pct", "Time raining", "% of the day, city average", "pct", 0),
     ("aov_ex_surge", "AOV excl. flat adjustments", "₹ per completed order", "aov", 0),
-    ("surge_per_order", "Flat surge", "₹ per completed order", "aov", 0),
+    ("surge_per_order", "Flat surge", "₹ per completed order", "rs", 0),
     ("surged_pct", "Orders with flat surge", "% of completed orders", "pct", 0),
-    ("cut_per_order", "Flat reduction", "₹ per completed order", "aov", 0),
+    ("cut_per_order", "Flat reduction", "₹ per completed order", "rs", 0),
     ("cut_pct", "Orders with flat reduction", "% of completed orders", "pct", 0),
     ("mult_pct", "Orders with surge multiplier", "% of completed orders", "pct", 0),
 ]
@@ -128,6 +131,8 @@ def delta(key: str, cur, base):
         return cur - base, "s"
     if kind == "mm":
         return cur - base, "mm"
+    if kind == "rs":
+        return cur - base, "rs"
     if not base:
         return None, None
     return 100.0 * (cur - base) / base, "%"
@@ -266,27 +271,49 @@ class Cube:
         return (sum(v[0] for v in vals) / len(vals),
                 (sum(wet) / len(wet)) if wet else None)
 
-    def _pctl(self, period: str, cut: str, k: str | None):
+    def covered(self, win: str, have: set) -> list[str]:
+        """Days of a window that have data. For a window with a like-for-like
+        partner (WTD/LWTD, MTD/LMTD) a day counts only if the SAME day position
+        is covered on both sides, so the two averages span the same days."""
+        dates = self.dates(win)
+        other = self.dates(PAIR[win]) if win in PAIR else None
+        if other and len(other) == len(dates):
+            return [d for d, o in zip(dates, other) if d in have and o in have]
+        return [d for d in dates if d in have]
+
+    def alloc_coverage(self, win: str, cut: str = "ALL", k: str | None = None):
+        """(orders with an allocation time, allocated orders) for a window."""
+        dates = self.dates(win)
+        period = f"DAY|{dates[0]}" if win == "D1" else win
+        n = self.alloc.get((period, cut, "ALL" if cut == "ALL" else k), (0,))[0] or 0
+        return n, self.sums(dates, cut, k)["ALLOCATED"]
+
+    def _pctl(self, period: str, cut: str, k: str | None, allocated: float = 0):
         n, p50, p90 = self.alloc.get((period, cut, "ALL" if cut == "ALL" else k),
                                      (None, None, None))
         if not n or n < P_MIN_N:
+            return None, None
+        if allocated and n / allocated < ALLOC_COV_MIN:    # acceptance times part-loaded
             return None, None
         return p50, p90
 
     def cell(self, win: str, cut: str = "ALL", k: str | None = None) -> dict:
         dates = self.dates(win)
         out = derive(self.sums(dates, cut, k), days=len(dates) if win == "SW4" else 1.0)
-        out["dap"] = self.dap_avg(dates, cut, k)
-        out["demand_per_dap"] = self.demand_per_dap(dates, cut, k)
-        out["rain_mm"], out["wet_pct"] = self.rain_avg(dates, cut, k)
+        dap_days = self.covered(win, self.dap_days)
+        out["dap"] = self.dap_avg(dap_days, cut, k)
+        out["demand_per_dap"] = self.demand_per_dap(dap_days, cut, k)
+        out["rain_mm"], out["wet_pct"] = self.rain_avg(self.covered(win, self.rain_days), cut, k)
         if win == "SW4":       # mean of the same-weekday percentiles that exist
-            ps = [self._pctl(f"SWD|{d}", cut, k) for d in dates]
+            ps = [self._pctl(f"SWD|{d}", cut, k, self.sums([d], cut, k)["ALLOCATED"])
+                  for d in dates]
             for i, key in enumerate(("alloc_p50", "alloc_p90")):
                 vals = [x[i] for x in ps if x[i] is not None]
                 out[key] = (sum(vals) / len(vals)) if vals else None
         else:
             period = f"DAY|{dates[0]}" if win == "D1" else win
-            out["alloc_p50"], out["alloc_p90"] = self._pctl(period, cut, k)
+            out["alloc_p50"], out["alloc_p90"] = self._pctl(
+                period, cut, k, self.sums(dates, cut, k)["ALLOCATED"])
         return out
 
     def reason_counts(self, win: str) -> dict[tuple, float]:

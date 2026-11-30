@@ -23,8 +23,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from hcvlib import ORDER_TYPES  # noqa: E402
-from metrics import (CONTEXT_METRICS, CUTS, META, METRICS, P_MIN_N,  # noqa: E402
-                     SUB_METRICS, UNUSUAL_TOL, Cube, delta)
+from metrics import (ALLOC_COV_MIN, CONTEXT_METRICS, CUTS, META, METRICS,  # noqa: E402
+                     MIN_N_CHANGE, P_MIN_N, PAIR, SUB_METRICS, UNUSUAL_TOL, Cube, delta)
 
 MINUS = "−"
 
@@ -109,7 +109,7 @@ def fmt(key: str, v) -> str:
         return f_pct(v)
     if kind == "money":
         return f_money(v)
-    if kind == "aov":
+    if kind in ("aov", "rs"):
         return "₹" + f_int(v)
     if kind == "time":
         return f_time(v)
@@ -127,16 +127,24 @@ def f_delta(v, unit) -> str:
         if int(_q(abs(v), "1")) == 0:
             return "0s"
         return ("+" if v > 0 else MINUS) + f_time(v)
+    if unit == "rs":
+        if int(_q(abs(v), "1")) == 0:
+            return "₹0"
+        return ("+" if v > 0 else MINUS) + "₹" + f_int(abs(v))
     q = _q(v, "0.1")
     if q == 0:
         return f"0.0{unit}"
     return ("+" if q > 0 else MINUS) + f"{abs(q)}{unit}"
 
 
-def d_cls(key: str, v, unit) -> str:
-    """Colour a change by whether it is good for the business, not by its sign."""
+def d_cls(key: str, v, unit, margin: float | None = None) -> str:
+    """Colour a change by whether it is good for the business, not by its sign.
+    A percentage-point change no larger than ``margin`` (the share of the day
+    still unsettled) is left uncoloured."""
     good = META[key][4]
     if v is None or not good:
+        return "flat"
+    if margin is not None and unit == "pp" and abs(v) <= margin:
         return "flat"
     zero = int(_q(abs(v), "1")) == 0 if unit == "s" else _q(v, "0.1") == 0
     if zero:
@@ -148,8 +156,20 @@ def e(s) -> str:
     return html.escape(str(s))
 
 
-def td_delta(key: str, cur, base) -> str:
+def d1_margin(cube: Cube) -> float:
+    """Yesterday's unsettled orders as pp of demand: a fulfilment change inside
+    this margin could still reverse, so it is not coloured."""
+    ip, dem = cube.in_progress("D1")
+    return (100.0 * ip / dem) if dem and ip > 0 else 0.0
+
+
+MARGIN_KEYS = {"ff_pct", "eff_pct"}
+
+
+def td_delta(key: str, cur, base, margin: float | None = None) -> str:
     v, u = delta(key, cur, base)
+    if margin is not None:
+        return f'<td class="d {d_cls(key, v, u, margin)}">{f_delta(v, u)}</td>'
     return f'<td class="d {d_cls(key, v, u)}">{f_delta(v, u)}</td>'
 
 
@@ -194,6 +214,21 @@ def notes(cube: Cube) -> list[str]:
         out.append(f"{f_int(ip)} of yesterday's orders ({f_pct(100.0 * ip / dem)} of demand) "
                    "had a driver but were neither completed nor cancelled when the data was "
                    "pulled, so yesterday's Fulfilment % can still rise by up to that much.")
+    for win, title in (("D1", "Yesterday"), ("WTD", "Week to date"), ("MTD", "Month to date")):
+        n, alloc = cube.alloc_coverage(win)
+        if alloc and n / alloc < ALLOC_COV_MIN:
+            out.append(f"<b>{title}:</b> an acceptance time has loaded for only {f_int(n)} of "
+                       f"{f_int(alloc)} allocated orders ({f_pct(100.0 * n / alloc)}), so "
+                       "allocation time is left blank for that window.")
+    for win, title in (("WTD", "Week to date"), ("MTD", "Month to date")):
+        total = len(cube.dates(win))
+        for have, what in ((cube.dap_days, "DAP and demand per DAP"), (cube.rain_days, "rain")):
+            used = len(cube.covered(win, have))
+            if used < total:
+                out.append(f"<b>{title}:</b> {what} use {used} of {total} days, the same days "
+                           "on both sides of the comparison, because the newest day has not "
+                           "loaded. Demand and the other order metrics use all "
+                           f"{total} days.")
     absent = [lab for code, lab in ORDER_TYPES.items() if code not in cube.members("OT")]
     if absent:
         out.append(f"No order in this scope classifies as <b>{', '.join(absent)}</b> in the "
@@ -227,10 +262,15 @@ def headline(cube: Cube) -> str:
         rows = []
         for k in HEAD_KEYS:
             v, u = delta(k, c[k], b[k])
+            mg = d1_margin(cube) if (cur == "D1" and k in MARGIN_KEYS) else None
             rows.append(
                 f'<div class="kpi"><div class="kl">{e(META[k][1])}</div>'
                 f'<div class="kv">{fmt(k, c[k])}</div>'
-                f'<div class="kd {d_cls(k, v, u)}">{f_delta(v, u)}</div></div>')
+                f'<div class="kd {d_cls(k, v, u, mg)}">{f_delta(v, u)}</div></div>')
+        odd = len(cube.unusual_days(cube.dates(cur))) + len(cube.unusual_days(cube.dates(base)))
+        if odd:
+            rows.append(f'<div class="warn">This comparison includes {odd} unusual-demand '
+                        'day(s) across the two windows. See the notes at the top.</div>')
         cards.append(
             f'<div class="card"><div class="ct">{e(title)}</div>'
             f'<div class="cw">{e(win_label(cube, cur))}</div>{"".join(rows)}'
@@ -245,6 +285,7 @@ def scorecard(cube: Cube) -> str:
     h2 = "".join(f'<th>Value</th><th>{e(v.capitalize())}</th><th>Change</th>'
                  for _, _, _, v in WINS)
     body = []
+    mg = d1_margin(cube)
     for key, label, basis, _, _ in METRICS:
         if key == CONTEXT_METRICS[0]:
             body.append('<tr class="grp"><td class="lab" colspan="10">Context: liquidity, '
@@ -253,7 +294,8 @@ def scorecard(cube: Cube) -> str:
         tds = "".join(
             f'<td>{fmt(key, cells[cur][key])}</td>'
             f'<td class="b">{fmt(key, cells[base][key])}</td>'
-            + td_delta(key, cells[cur][key], cells[base][key])
+            + td_delta(key, cells[cur][key], cells[base][key],
+                       mg if (cur == "D1" and key in MARGIN_KEYS) else None)
             for cur, base, _, _ in WINS)
         body.append(f'<tr class="m{sub}"><td class="lab">{e(label)}'
                     f'<span class="basis">{e(basis)}</span></td>{tds}</tr>')
@@ -276,10 +318,12 @@ def _cut_head(first: str, delta_note: str, cols=None) -> str:
 
 def _cut_row(label: str, cur: dict, base: dict, cls: str = "", cols=None) -> str:
     tds = []
+    thin = min(cur["demand"] or 0, base["demand"] or 0) < MIN_N_CHANGE
     for key, has_d in (cols or CUT_COLS):
         tds.append(f"<td>{fmt(key, cur[key])}</td>")
         if has_d:
-            tds.append(td_delta(key, cur[key], base[key]))
+            tds.append('<td class="d flat"></td>' if thin
+                       else td_delta(key, cur[key], base[key]))
     return f'<tr class="{cls}"><td class="lab">{e(label)}</td>{"".join(tds)}</tr>'
 
 
@@ -339,7 +383,8 @@ def reasons_section(cube: Cube) -> str:
         other_c = sum(v for k, v in c.items() if k not in top)
         other_b = sum(v for k, v in b.items() if k not in top)
         if rest or other_c or other_b:
-            rows.append(row(f"All other reasons ({len(rest)})", "", "", other_c, other_b))
+            n_other = sum(1 for k, v in c.items() if k not in top and v)
+            rows.append(row(f"All other reasons ({n_other})", "", "", other_c, other_b))
         rows.append(row("All cancelled orders", "CADF + CBDF", "",
                         sum(c.values()), sum(b.values()), "tot"))
         panes.append(
@@ -414,8 +459,7 @@ DEFINITIONS = [
      "instead of it."),
     ("Demand per DAP",
      "Orders placed ÷ active partner-days, over the days of the window that have DAP "
-     "loaded. A higher value means each active partner faces more orders (tighter supply). "
-     "Not split by order type."),
+     "loaded. Not split by order type."),
     ("Rain",
      "From <code>core.fact_weather_x_demand_data</code> (cluster × 15 minutes). A city's "
      "daily rain is the mean of its clusters' daily totals; a window or the Tier 1 total is "
@@ -453,16 +497,21 @@ DEFINITIONS = [
      "Seconds from <code>order_time</code> to driver acceptance "
      "(<code>fo_trip_accepted_time</code>), over orders that have an acceptance time and a "
      "non-negative duration, as dashboard card 55527 computes it. P50 and P90 are computed in SQL for each window; a percentile cannot "
-     f"be re-aggregated from daily values. A cell with fewer than {P_MIN_N} accepted orders "
-     "is left blank."),
+     f"be re-aggregated from daily values. A cell is left blank when it has fewer than "
+     f"{P_MIN_N} accepted orders, or when an acceptance time has loaded for less than "
+     f"{int(ALLOC_COV_MIN * 100)}% of its allocated orders."),
     ("Comparisons",
      "<b>Yesterday</b> is set against the average of the last four same weekdays (counts are "
      "the mean per day, percentages pool the four days, allocation time is the mean of the "
      "four daily percentiles). <b>Week to date</b> starts on Monday and is set against last "
      "week cut to the same number of days. <b>Month to date</b> is set against last month cut "
      "to the same day of the month. Percentages change in percentage points (pp), times in "
-     "seconds, everything else in % of the comparison value. Green means better for the "
-     "business and red worse; AOV is not coloured."),
+     "seconds, flat surge and flat reduction in rupees, everything else in % of the "
+     "comparison value. Green means better for the business and red worse; AOV, DAP and the "
+     "context measures are not coloured. A change in yesterday's fulfilment that is smaller "
+     "than the share of orders still in progress is not coloured either. In the cut tables "
+     f"a row with fewer than {MIN_N_CHANGE} orders on either side shows no change. For DAP, "
+     "demand per DAP and rain, both sides of a week or month comparison use the same days."),
     ("Totals and cuts",
      "Each order sits in exactly one city, one vehicle mapping and one order type, so every "
      "cut is a partition of the same orders and the Tier 1 total is computed from the orders "
@@ -510,6 +559,8 @@ padding:5px 0;border-top:1px solid var(--line)}
 .kd{font-variant-numeric:tabular-nums;font-weight:600;min-width:64px;text-align:right;
 padding:1px 6px;border-radius:2px}
 .cb{margin-top:8px;color:var(--mute);font-size:12px}
+.warn{margin-top:8px;padding:4px 8px;background:#fff8e6;border:1px solid #ecd9a0;
+border-radius:2px;font-size:12px}
 .scroll{overflow-x:auto;background:var(--bg);border:1px solid var(--line);border-radius:3px;
 -webkit-overflow-scrolling:touch}
 table.grid{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
@@ -610,7 +661,7 @@ def build(cube: Cube, install: dict, status: str) -> str:
 {scorecard(cube)}
 {cuts_html}
 <h2>Liquidity, weather and pricing</h2>
-<p class="lead">The outcome (Fulfilment % and Effective fulfilment %) beside three things that can move it: how many orders each active partner faces, rain, and price. This section is descriptive. It shows what moved together and does not say how much of a change each one caused; that decomposition is planned and not built yet.</p>
+<p class="lead">Fulfilment % and Effective fulfilment % shown beside three context measures: orders per active partner, rain, and price. This section is descriptive. No relationship between these measures and fulfilment is tested or implied here. A driver analysis is planned and not built yet.</p>
 {cut_section(cube, "CITY", CONTEXT_COLS, "CTX", "MTD")}
 <p class="lead" style="margin-top:14px">The same measures for the Tier 1 total, by day.</p>
 {strip(cube, CONTEXT_STRIP)}

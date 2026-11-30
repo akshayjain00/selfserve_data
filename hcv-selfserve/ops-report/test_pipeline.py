@@ -91,9 +91,9 @@ def synth(p: Periods, data: pathlib.Path) -> dict:
         mcp_json(hcvlib.REQUIRED_COLS["daily_rain"] + [m["tags"]["daily_rain"]], rrows))
     arows = []
     for per in p.period_keys():
-        arows.append([per, "ALL", "ALL", None, 500, 12, 60])
+        arows.append([per, "ALL", "ALL", None, 10 ** 6, 12, 60])   # full coverage
         for c, nm in (("1", "Mumbai"), ("2", "Delhi NCR")):
-            arows.append([per, "CITY", c, nm, 250, 10, 50])
+            arows.append([per, "CITY", c, nm, 10 ** 5, 10, 50])
         arows.append([per, "VM", "9ft", None, 5, 9, 40])      # below the sample floor
     (data / "hcv_period_alloc.json").write_text(
         mcp_json(hcvlib.REQUIRED_COLS["period_alloc"] + [m["tags"]["period_alloc"]], arows))
@@ -303,6 +303,32 @@ class TestCube(unittest.TestCase):
             m["aov_ex_surge"] + m["surge_per_order"] - m["cut_per_order"], m["aov"])
         self.assertEqual(metrics.delta("rain_mm", 3.0, 1.0), (2.0, "mm"))
 
+    def test_part_loaded_acceptance_times_blank_the_percentile(self):
+        c = metrics.Cube(self.tmp)
+        self.assertEqual(c.cell("MTD")["alloc_p50"], 12)
+        c.alloc[("MTD", "ALL", "ALL")] = (40, 12, 60)        # 40 of thousands allocated
+        self.assertIsNone(c.cell("MTD")["alloc_p50"])
+        n, alloc = c.alloc_coverage("MTD")
+        self.assertLess(n / alloc, metrics.ALLOC_COV_MIN)
+
+    def test_dap_comparison_uses_the_same_days_on_both_sides(self):
+        c = metrics.Cube(self.tmp)
+        last = c.dates("WTD")[-1]
+        c.dap_days.discard(last)
+        c.dap = {k: v for k, v in c.dap.items() if k[0] != last}
+        n = len(c.dates("WTD"))
+        self.assertEqual(len(c.covered("WTD", c.dap_days)), n - 1)
+        self.assertEqual(len(c.covered("LWTD", c.dap_days)), n - 1)    # partner cut too
+        self.assertEqual(c.covered("LWTD", c.dap_days), c.dates("LWTD")[:-1])
+
+    def test_thin_rows_show_no_change(self):
+        import build_report as br
+        cur = dict.fromkeys([k for k, _ in br.CUT_COLS], 1.0)
+        thin = br._cut_row("x", dict(cur, demand=5), dict(cur, demand=500))
+        full = br._cut_row("x", dict(cur, demand=500), dict(cur, demand=400))
+        self.assertNotIn("%", thin.split("</td>")[2])
+        self.assertIn("+25.0%", full)
+
     def test_deltas(self):
         self.assertEqual(metrics.delta("ff_pct", 60.0, 57.5), (2.5, "pp"))
         self.assertEqual(metrics.delta("demand", 110, 100), (10.0, "%"))
@@ -322,6 +348,9 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(br.fmt("ff_pct", None), "")
         self.assertEqual(br.f_delta(-0.25, "pp"), "−0.3pp")
         self.assertEqual(br.f_delta(0.0, "%"), "0.0%")
+        self.assertEqual(br.f_delta(-3.6, "rs"), "−₹4")
+        self.assertEqual(br.d_cls("ff_pct", -0.3, "pp", margin=0.4), "flat")
+        self.assertEqual(br.d_cls("ff_pct", -0.5, "pp", margin=0.4), "neg")
 
 
 if __name__ == "__main__":

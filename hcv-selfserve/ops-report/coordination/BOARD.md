@@ -20,16 +20,14 @@ All four delivered on 2026-11-27 (D-013). Since then the scope has grown at the 
 |---|---|
 | CBDF by attribution, cancel-reason section (D-020, D-021) | DELIVERED 2026-11-28 |
 | Effective fulfilment %, liquidity / weather / pricing context (D-024, D-025) | DELIVERED 2026-11-30 |
-| Blind check of the page with those additions | IN PROGRESS (second checker, launched 2026-11-30) |
+| Blind check of the page with those additions | DELIVERED 2026-11-30 — 1 HIGH fixed (D-028), MEDIUMs dispositioned (D-029) |
 | Full driver decomposition, Tier 1 total and Tier 2 total | PLANNED — docs/ROADMAP.md, Phase 4 |
 
 Latest report: `docs/2026-11-30-hcv-intracity-ops-report.html` (data to 2026-11-29, 9 queries,
-26 tests pass, status `draft` until the second blind check is dispositioned).
+29 tests pass, status `reviewed`; fixes made after the check were not blind-checked again).
 
 ## Pending / next
-1. Disposition the second blind check: fix any HIGH, name its class, add the author-side check,
-   re-run every check, log in DECISIONS, then rebuild with `--status reviewed`.
-2. Phase 4 needs five owner choices before any build: listed in docs/ROADMAP.md.
+1. Phase 4 needs five owner choices before any build: listed in docs/ROADMAP.md.
 
 ## Shared context (facts the work depends on)
 - Branch `hcv-ops-report` of `~/dev/selfserve` (remote `akshayjain00/selfserve_data`), cut from
