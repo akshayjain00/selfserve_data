@@ -92,7 +92,7 @@ All rows `last_verified: 2026-08-26`.
 | PNM-B-070 | **Argus's standing rule: no dbt model → not eligible for the metric store.** This prototype is explicitly the bridge until eligibility is met. | `repo@851886f:pnm-selfserve/iteration-1-metric-catalog-and-architecture.md` Part 3 | unverified | — |
 | PNM-B-071 | **PnM already has an NI_PNM-owned dbt layer** in `PROD_ELDORIA` (fact/dim opportunity + orders, `mart.pnm_customers`, `pnm_support` / `experience` / `allocation`), with semantic models generated — so the eligibility rule may be moot for PnM sooner than planned. | `repo@851886f:pnm-selfserve/iteration-2-readiness-ledger.md` §6 | unverified | This is what made ruling `D3` possible. |
 | PNM-B-072 | **The registry is deliberately shaped like a pre-YAML Argus metric definition**, so exporting to the governed format is mechanical when eligibility is met. | `repo@851886f:pnm-selfserve/iteration-1-metric-catalog-and-architecture.md` Part 3 | unverified | — |
-| PNM-B-073 | Argus's confidence gradient: governed ≈ 100% · documented mart 75–65% · raw 55–50% · **below 50% refuse**. Convergent with this KB's own confidence scale and with `PNM-B-032`'s closed-world refusal. | `local:ProdOps/selfserve/project-argus-team-guide.html` | unverified | Both systems forbid guessing silently. |
+| PNM-B-073 | Argus's confidence gradient: governed ≈ 100% · documented mart 75–65% · raw 55–50% · **below 50% refuse**. Convergent with this KB's own confidence scale and with `PNM-B-032`'s closed-world refusal. | `repo@87d4db8:project-argus-hcv-pnm-ptl-implementation-plan.md` l.9 | unverified | Both systems forbid guessing silently. |
 
 ## SNAPSHOT — reconciled values, 2026-05
 

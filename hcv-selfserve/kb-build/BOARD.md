@@ -82,7 +82,7 @@ Steps map 1:1 onto DESIGN.md §14.
 | 4 | `dashboards.md` — registers first, then cards (§6.8) | **done** |
 | 5 | `GAPS.md` — 45 explicit rows across classes A–H + 98 class-G | **done** |
 | 6 | `CONTEXT.md` — entry point, 145/150 lines, written last (§6.2) | **done** |
-| 7 | Verification gate (§15) | ⚠️ **PARTIAL** — mechanical re-run **PASS** 2026-09-07; **Checker A completed** (42 findings, `b210da4`); **B and C never ran** (`D-024`). Re-spawning sequentially |
+| 7 | Verification gate (§15) | ⚠️ **PARTIAL** — mechanical re-run **PASS** 2026-09-07; **Checker A completed** (42 findings, `b210da4`); **B and C never ran** (`D-024`) — superseded 2026-11-30: B and C ran, gate **FAILED** (`GATE-2026-11-30.md`). Re-spawning sequentially |
 | 8 | `WALKTHROUGH.md` + published artifact (§6.9) | **BLOCKED on step 7** — but **no longer blocked on Metabase** (`D-030` ruling 3) |
 
 ## Sources
@@ -199,9 +199,9 @@ gap status vocabulary conforms.
 | 2026-08-14 | Blind coverage audit vs `ptl-selfserve/kb/` | *"Reproduces the reference's rules but not its shapes."* 14 classes of missing structure; highest rework cost = flat ID allocation (`D-008`) |
 | 2026-08-26 | Blind conformance check (Checker A) | **42 findings** — 7 fixed, 5 deferred, 1 flagged for recount (`b210da4`) |
 | 2026-09-07 | Mechanical re-run after the `D-029` harvest | **PASS** — 150/150 lines, 1..129 contiguous, `derive.py` in sync. ⚠️ Found `CONTEXT.md` had silently regressed to **158 lines**, breaching a hard cap |
-| — | Blind accuracy check (Checker B) | **never ran** — died on the `D-024` session limit |
-| — | Adversarial check (Checker C) | **never ran** — same |
-| — | Zero-context loadability test | pending, step 7 |
+| 2026-11-30 | Blind accuracy check (Checker B) | **Ran** — ~62 confirmed, 17 wrong, 7 overstated, ~20 unverifiable (no auth). 1 HIGH. See `GATE-2026-11-30.md` |
+| 2026-11-30 | Adversarial check (Checker C) | **FAIL** — 5 HIGH, 7 MED, 1 LOW. See `GATE-2026-11-30.md` |
+| 2026-11-30 | Zero-context loadability test | **PASS** — 3/3 tasks routed to the expected file. See `GATE-2026-11-30.md` |
 
 ---
 
