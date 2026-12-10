@@ -793,3 +793,30 @@ therefore no longer gated on Metabase.
 **Superseded:** the sequencing half of `D-029` assumed fingerprinting would be available during the
 harvest. It was not. The harvest-then-one-gate order stands; the confidence ceiling it achieves is
 lower than assumed, and that is now recorded rather than discovered later.
+
+### D-031 · 2026-12-10 · Owner default on the 2026-11-30 gate — relabel the excl.-SO-only FF series, downgrade `M-009`, fold in the mechanical fixes
+
+**Owner ruling (2026-12-10, "default"):** apply the recommended default from `GATE-2026-11-30.md`.
+
+1. **C1 — the excl.-SO-only FF % series no longer reads as "corrected".** `G-030` is an open owner
+   decision (exclude SO-only vs classify as CBDF per the cards). Calling one treatment "corrected"
+   settled it by wording. `business.md` §7, `CONTEXT.md` (L69-72, L147-148) and `G-081` now say
+   **"FF % excl. SO-only (one candidate treatment)"** and point to `G-030` as open. "Directionally
+   wrong" is dropped. The figures are unchanged. This **qualifies `D-027`'s title**: the reversal
+   holds under the exclude treatment only; under the CBDF treatment FF % is the reported series.
+2. **C2 — `M-009` → `unverified`.** Its `verified`/reconciled status rested on the pack's own
+   assertion (`#L536`), which no KB check reproduced, while `G-010` (fare units) is still open.
+3. **Mechanical fixes, each checked against the cited source before applying:** B1/C4 (§3 totals
+   107/119 → 129/141; §2 recounted by script, rows 1..129 contiguous) · B2 (107 → 129 in `GAPS.md`
+   class G and `metrics.md` §2d) · B3 (gap tally recounted by script) · B4/C8 (`M-006` divides by
+   `M-005`) · B5 (`G-072`: `§5` is also case-sensitive, `#L436`) · B6 (`G-037`: seven of eight
+   sections cut by distance) · B7 (`M-003`: removed a comment line not in the pack; `§2` reads
+   `COALESCE(m.order_status, 5)`, `#L142`) · B8 (`M-002`: count lines vs excerpt lines cited
+   separately) · B9 (eleven `§0` cites re-pinned to `#L29`/`#L35`/`#L40`-`#L43`/`#L47-L58`) ·
+   C3 (ATA dropped from `M-011` aliases; `G-110` opened) · C5 (`G-070` restated as conditional;
+   `G-111` opened for the uniqueness check) · C4's second half (a cross-file totals check added to
+   BOARD's gate briefs).
+
+**Not done, and why:** C6, C7, C9-C13 and B11 were outside the ruling (MED/LOW, not named). `G-111`
+needs a Snowflake aggregate on the pack's `cat` CTE, which depends on the sandbox `mbr_mapping_v2`
+(`T-073`); it was not run. **The gate was not re-run**, so WALKTHROUGH (step 8) stays blocked.

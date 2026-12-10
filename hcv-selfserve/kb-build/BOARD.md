@@ -82,7 +82,7 @@ Steps map 1:1 onto DESIGN.md §14.
 | 4 | `dashboards.md` — registers first, then cards (§6.8) | **done** |
 | 5 | `GAPS.md` — 45 explicit rows across classes A–H + 98 class-G | **done** |
 | 6 | `CONTEXT.md` — entry point, 145/150 lines, written last (§6.2) | **done** |
-| 7 | Verification gate (§15) | ⚠️ **PARTIAL** — mechanical re-run **PASS** 2026-09-07; **Checker A completed** (42 findings, `b210da4`); **B and C never ran** (`D-024`) — superseded 2026-11-30: B and C ran, gate **FAILED** (`GATE-2026-11-30.md`). Re-spawning sequentially |
+| 7 | Verification gate (§15) | ⚠️ **PARTIAL** — mechanical re-run **PASS** 2026-09-07; **Checker A completed** (42 findings, `b210da4`); **B and C never ran** (`D-024`) — superseded 2026-11-30: B and C ran, gate **FAILED** (`GATE-2026-11-30.md`). 2026-12-10: owner default applied (C1, C2) and mechanical fixes folded in (`D-031`); remaining findings open — gate re-run needed |
 | 8 | `WALKTHROUGH.md` + published artifact (§6.9) | **BLOCKED on step 7** — but **no longer blocked on Metabase** (`D-030` ruling 3) |
 
 ## Sources
@@ -202,6 +202,7 @@ gap status vocabulary conforms.
 | 2026-11-30 | Blind accuracy check (Checker B) | **Ran** — ~62 confirmed, 17 wrong, 7 overstated, ~20 unverifiable (no auth). 1 HIGH. See `GATE-2026-11-30.md` |
 | 2026-11-30 | Adversarial check (Checker C) | **FAIL** — 5 HIGH, 7 MED, 1 LOW. See `GATE-2026-11-30.md` |
 | 2026-11-30 | Zero-context loadability test | **PASS** — 3/3 tasks routed to the expected file. See `GATE-2026-11-30.md` |
+| 2026-12-10 | Fix round on the 2026-11-30 gate (`D-031`) | C1 relabelled, M-009 → `unverified`; B1-B9, C3, C4, C5, C8 folded in. `derive.py --check` in sync; `CONTEXT.md` 150/150; §2 rows 1..129 contiguous; gap tally recounted by script. **Not re-gated** |
 
 ---
 
@@ -221,5 +222,10 @@ metrics · dashboards · GAPS. **All read-only.**
 
 **Then:** the **zero-context loadability test** — a fresh reader loads `CONTEXT.md` alone and routes
 three tasks to the right file. Not yet run.
+
+**Mechanical cross-file totals check — run before any blind checker** (added 2026-12-10, gate C4): the
+metric total must agree across `CONTEXT.md` (`N distinct HCV metrics`), `metrics.md` §2's row count
+(recount the table, do not trust the preamble) and §3's totals table; and `GAPS.md`'s `## Closed`
+tally must match a script recount of `G-###` rows by status. A mismatch fails the gate before it starts.
 
 **Fold every must-fix back in and log it as a decision**, so the trail shows what review changed.

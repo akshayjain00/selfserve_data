@@ -17,8 +17,8 @@ All rows `last_verified: 2026-08-14`.
 | id | statement | source_ref | confidence | note |
 |---|---|---|---|---|
 | **B-001** | **HCV = Heavy Commercial Vehicle** — Porter's trucking vertical, distinct from PnM (Packers & Movers), PTL (Part Truck Load) and the 2W/3W fleets. | `store:metric.porter.*` tag `domain:HCV`; Data Catalog `model.porter.hcv_overall_demand_mart` tags `domain:HCV` | **verified** | — |
-| **B-002** | HCV's vehicle scope is **`9ft, 10ft, 14ft, 17ft, 19ft`** (`T-021`). Some cards reach the same intent via `level0_mapping = 'HCV'`. | `repo@20f6416:hcv-selfserve/hcv_metrics_queries.md#L37`; `metabase:card/32713` | **verified** | Card picklists sometimes offer `8ft`, outside this scope → `T-021a` |
-| **B-003** | Reporting is scoped to **Tier 1** geographies (`T-022`). | `repo@20f6416:…#L39` | **verified** | Tier is not a governed dimension → `T-022a`, `T-022b` |
+| **B-002** | HCV's vehicle scope is **`9ft, 10ft, 14ft, 17ft, 19ft`** (`T-021`). Some cards reach the same intent via `level0_mapping = 'HCV'`. | `repo@20f6416:hcv-selfserve/hcv_metrics_queries.md#L41`; `metabase:card/32713` | **verified** | Card picklists sometimes offer `8ft`, outside this scope → `T-021a` |
+| **B-003** | Reporting is scoped to **Tier 1** geographies (`T-022`). | `repo@20f6416:…#L42` | **verified** | Tier is not a governed dimension → `T-022a`, `T-022b` |
 | **B-004** | HCV demand arrives through **four booking types** — Schedule Order, Express Order, SPOT on Tray Order, SPOT Order (`T-027`). | `metabase:card/55561` | **verified** | Only source in this KB that defines them |
 | **B-005** | **SOT ("Spot on Tray")** is HCV's marketplace: orders are listed on a tray and partners accept from it, rather than being force-assigned. Marked by `so_driver_assignment_type = 4`. | `metabase:card/55561` (`T-027b`); `gsheet:HCV_Metrics_DD` domain `Allocation-SOT` | **verified** | — |
 | **B-006** | The demand side is modelled as a **full outer join of Scheduled Orders (SO) and Fact Orders (FO)** — a row may exist on either leg or both (`T-050`, `T-050a`). | Data Catalog `model.porter.hcv_overall_demand_mart` | **verified** | This is why allocation keys off `fo_driver_id`, not `driver_id` |
@@ -108,7 +108,7 @@ Cited directly by [CONTEXT.md](./CONTEXT.md)'s hard rules.
 
 | id | statement | source_ref | confidence |
 |---|---|---|---|
-| **B-060** | **The standard HCV scope filter** is: `vehicle_mapping IN ('9ft','10ft','14ft','17ft','19ft')` **and** Tier 1 **and** `customer_mobile <> '0000000001'` **and** `COALESCE(order_status,5) IN (4,5)`. A figure missing any one of these is not comparable to a reported HCV number. | `repo@20f6416:…#L36–L40` (`T-020`, `T-021`, `T-022`, `T-002`) | **verified** |
+| **B-060** | **The standard HCV scope filter** is: `vehicle_mapping IN ('9ft','10ft','14ft','17ft','19ft')` **and** Tier 1 **and** `customer_mobile <> '0000000001'` **and** `COALESCE(order_status,5) IN (4,5)`. A figure missing any one of these is not comparable to a reported HCV number. | `repo@20f6416:…#L40–L43` (`T-020`, `T-021`, `T-022`, `T-002`) | **verified** |
 | **B-061** | **The standard cut is `month × category × distance`.** Category per `T-024`/`T-024a`; distance per `T-025`. | `pack:§2`, `§3`, `§4`, `§6` | **verified** |
 | **B-062** | **Duplicate demand** (excluded from unique demand) = same customer, pickup **and** drop within **100 m**, next order within **60 min**, and the earlier order cancelled (`order_status = 5`). | `repo@20f6416:…#L473–L484` | **verified** |
 | **B-063** | **Allocation is detected by `fo_driver_id IS NOT NULL`** — explicitly *not* `driver_id`. | `repo@20f6416:…#L512`; pack scope note *"Allocation uses `fo_driver_id` … not `driver_id`"* | **verified** |
@@ -167,19 +167,20 @@ of every revenue and AOV figure unresolved**, so revenue and AOV are absent. →
 | metric | May-2026 | Jun-2026 | Jul-2026 | note |
 |---|---|---|---|---|
 | Placed (`M-002`) | 620,065 | 630,365 | 640,894 | ⚠️ includes SO-only rows → `G-030` |
-| **FF % as reported** (`M-001`) | **54.57** | **55.87** | **56.11** | ⚠️ depressed by `G-030` |
-| FF % excluding SO-only | 57.37 | 55.99 | 56.21 | the `G-030`-corrected series |
-| **`G-030` distortion (pp)** | **−2.80** | **−0.12** | **−0.10** | ⚠️ **not stable across months** |
+| **FF % as reported** (`M-001`) | **54.57** | **55.87** | **56.11** | ⚠️ includes SO-only rows in the base → `G-030` |
+| FF % excl. SO-only (one candidate treatment) | 57.37 | 55.99 | 56.21 | ⚠️ one of two `G-030` treatments; **`G-030` is an open owner decision** — the other (SO-only as CBDF) leaves FF % as reported |
+| **Reported minus excl.-SO-only (pp)** | **−2.80** | **−0.12** | **−0.10** | ⚠️ **not stable across months** |
 | SO-only share of placed | **4.88 %** | 0.22 % | 0.18 % | ⚠️ a **22× collapse** May→Jun |
 | Allocation % — `fo_driver_id` (`M-007`) | 83.56 | 86.31 | 88.38 | the pack's key |
 | Allocation % — `driver_id` (store key) | 84.99 | 87.06 | 88.97 | → `G-032` |
 | Key-choice spread (pp) | 1.43 | 0.75 | 0.59 | also shrinking |
 
-> ⚠️ **`G-030` reverses the reported FF % trend, and this is the single most consequential number in
-> this KB.** As reported, FF % rises **+1.30 pp** May→Jun (54.57 → 55.87) and reads as improvement.
-> Corrected, it **falls −1.38 pp** (57.37 → 55.99). **The reported "improvement" is largely the
-> artifact disappearing, not fulfilment improving.** Any May-vs-June HCV fulfilment narrative built
-> on the reported series is directionally wrong. → `G-030`, `G-081`
+> ⚠️ **Under one candidate `G-030` treatment the reported FF % trend reverses — and `G-030` is still
+> an open owner decision.** As reported, FF % rises **+1.30 pp** May→Jun (54.57 → 55.87). Excluding
+> SO-only rows (one candidate treatment), it **falls −1.38 pp** (57.37 → 55.99). The other treatment
+> (SO-only as CBDF, per the cards) keeps the reported series. **Neither series is settled** until the
+> owner rules `G-030`; do not present a May-vs-June HCV fulfilment trend meanwhile. → `G-030`, `G-081`
+> *(Relabelled 2026-12-10 per gate finding C1, `kb-build/GATE-2026-11-30.md`: this said "corrected".)*
 
 Per `B-090`, **the next snapshot** must carry, as the one above does:
 

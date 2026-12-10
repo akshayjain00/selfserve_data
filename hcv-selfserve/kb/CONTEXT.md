@@ -39,10 +39,10 @@ Full definitions: [metrics.md](./metrics.md). ⚠️ = **do not quote without re
 | M-003 | Completed Orders (mart) | `COUNT(CASE WHEN order_status = 4 …)` | `verified` |
 | M-004 | Effective Fulfilment % | `completed / (placed − customer-attributed cancels)` | ⚠️ `unverified` (`G-034`) |
 | M-005 | Unique Demand | placed minus cancel-and-rebook duplicates (`B-062`) | `verified` |
-| M-006 | Unique Fulfilment % | `completed / unique_demand` | ⚠️ `unverified` — §6 and §3 disagree (`G-070`) |
+| M-006 | Unique Fulfilment % | `completed / unique_demand` | ⚠️ `unverified` — §6 and §3 may disagree (`G-070`, `G-111`) |
 | M-007 | Allocation % | `COUNT(fo_driver_id IS NOT NULL) / total_placed` | ⚠️ `unverified` (`G-030`, `G-032`) |
 | M-008 | Completed Orders (OMS) | `COUNT(DISTINCT o.id)` where `status = 4` | `verified` |
-| M-009 | Revenue | `SUM(ceil(fare) + coupon + referral + subscription)`, `fare_type=2` | `verified`, reconciled |
+| M-009 | Revenue | `SUM(ceil(fare) + coupon + referral + subscription)`, `fare_type=2` | ⚠️ `unverified` — pack self-report only; units `G-010` |
 | M-010 | AOV | `revenue / completed` | ⚠️ `unverified` — **5** live formulas (`G-033`) |
 | M-011 | Time to Accept p50/p75/p90 | `order_time → fo_trip_accepted_time`, capped 0–3600s | `verified` |
 | M-012 | MAP | distinct partners with a day of `business_login_hours > 0.5` | `verified` |
@@ -68,8 +68,8 @@ fingerprinted (`G-084`, `G-085`).
    10ft order** (`T-024`). `§4` does not (`T-024a`).
 3. **The denominator of FF %, E-FF %, Unique FF % and Allocation % contains rows that can never reach
    the numerator.** SO-only rows have NULL `fo_driver_id` and NULL `order_status` **by construction**
-   (`G-030`). **Sized: 1.74 % of May-Jul placed — 4.88 % in May vs 0.22 % in June, which REVERSES the
-   reported FF % trend** (`G-081`).
+   (`G-030`, open owner decision). **Sized: 1.74 % of May-Jul placed — 4.88 % in May vs 0.22 % in June;
+   excluding SO-only (one candidate treatment) reverses the reported FF % trend** (`G-081`).
 
 ## Precedence — when sources disagree
 
@@ -144,7 +144,7 @@ on diverged branches; SHAs are the only stable citation. PTL template: `claude/p
 - ⚠️ **One series is warehouse-validated** (`D-027`) — FF % and Allocation % at **month x overall**
   grain ([business.md](./business.md) §7). **Nothing else is:** no category or distance split, no
   `mbr_mapping_v2` rebuild, revenue and AOV absent pending `T-030`.
-- ⚠️ **`G-030` reverses the reported FF % trend May-Jun 2026** (`G-081`). Reported **+1.30 pp**;
-  corrected **-1.38 pp**. **Do not present a May-vs-June HCV fulfilment trend until `G-081` closes.**
+- ⚠️ **FF % excl. SO-only (one candidate `G-030` treatment; `G-030` open) reverses May-Jun 2026** (`G-081`).
+  Reported **+1.30 pp**; excl. SO-only **-1.38 pp**. **No May-vs-June HCV fulfilment trend until `G-030`/`G-081` close.**
 - ⚠️ **Two dashboards registered but never opened** (`D-029`); `6248` clones four `6406` defects (`G-086`).
 - **Nothing here is stakeholder-ready.**

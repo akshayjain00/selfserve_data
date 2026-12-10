@@ -15,8 +15,8 @@ Sections are ordered highest-leverage first. **Read §1 before writing any HCV q
 
 | id | statement | source_ref | confidence | note |
 |---|---|---|---|---|
-| **T-001** | **`order_status` enum: `4 = completed`, `5 = cancelled`.** | `repo@20f6416:hcv-selfserve/hcv_metrics_queries.md#L30` (`pack:§0`) — `CASE WHEN d.order_status = 4 THEN 1 ELSE 0 END AS completed_flag`; same encoding in `pack:§2`, `§3`, `§6`. `store:metric.porter.cadf` independently describes cancellation as `status = 5` | **verified** | Applies to `hcv_overall_demand_mart.order_status` **and** `oms_public.orders.status` (`pack:§1` uses `o.status = 4` for completed) |
-| **T-002** | **`COALESCE(order_status, 5)` — a NULL status is silently treated as *cancelled*.** Appears **12 times** across the pack. | `repo@20f6416:…#L28` and 11 further occurrences | **verified** | A row with no status is counted in the denominator as a cancellation, never as completed. Nothing records *why* status is ever NULL → `G-004` |
+| **T-001** | **`order_status` enum: `4 = completed`, `5 = cancelled`.** | `repo@20f6416:hcv-selfserve/hcv_metrics_queries.md#L35` (`pack:§0`) — `CASE WHEN d.order_status = 4 THEN 1 ELSE 0 END AS completed_flag`; same encoding in `pack:§2`, `§3`, `§6`. `store:metric.porter.cadf` independently describes cancellation as `status = 5` | **verified** | Applies to `hcv_overall_demand_mart.order_status` **and** `oms_public.orders.status` (`pack:§1` uses `o.status = 4` for completed) |
+| **T-002** | **`COALESCE(order_status, 5)` — a NULL status is silently treated as *cancelled*.** Appears **12 times** across the pack. | `repo@20f6416:…#L43` and 11 further occurrences | **verified** | A row with no status is counted in the denominator as a cancellation, never as completed. Nothing records *why* status is ever NULL → `G-004` |
 | **T-003** | ⚠️ **Cross-vertical collision: `4` means the opposite thing in PTL.** PTL's `T-001` is `3 = Completed, 4 = Cancelled`. HCV's is `4 = completed, 5 = cancelled`. | `T-001` + PTL `repo@28703aa:ptl-selfserve/kb/data-model.md` (`T-001`) | **verified** | This branch is cut from PTL's and PTL's KB is the template beside it. Highest-probability misreading in this KB → `CONTEXT.md` hard rule 2 |
 
 > ⚠️ **Never carry a status literal between PTL and HCV.** `status = 4` filters *cancelled* orders in
@@ -46,10 +46,10 @@ a reported HCV number.
 
 | id | statement | source_ref | confidence | note |
 |---|---|---|---|---|
-| **T-020** | Test customer excluded: `customer_mobile <> '0000000001'`. | `repo@20f6416:…#L38` | **verified** | Single hardcoded literal; no `is_test` parameter exists in the pack |
-| **T-021** | HCV vehicle scope: `vehicle_mapping IN ('9ft','10ft','14ft','17ft','19ft')`. | `repo@20f6416:…#L37` | **verified** | `v.level0_mapping = 'HCV'` is used instead in `pack:§5` (partner side) — a different filter reaching the same intent → `G-007` |
+| **T-020** | Test customer excluded: `customer_mobile <> '0000000001'`. | `repo@20f6416:…#L40` | **verified** | Single hardcoded literal; no `is_test` parameter exists in the pack |
+| **T-021** | HCV vehicle scope: `vehicle_mapping IN ('9ft','10ft','14ft','17ft','19ft')`. | `repo@20f6416:…#L41` | **verified** | `v.level0_mapping = 'HCV'` is used instead in `pack:§5` (partner side) — a different filter reaching the same intent → `G-007` |
 | **T-021a** | ⚠️ Card 32713's `vehicle_category` picklist offers **`8ft`**, outside `T-021`'s scope. | `metabase:card/32713` (`database_id: 108`), read 2026-08-14 | **verified** | A dashboard user can select a category the HCV definition excludes → `G-008` |
-| **T-022** | Tier 1 scope: `dim_geo_regions.tier = 'Tier 1'`, written `UPPER(g.tier) = 'TIER 1'` in the mart-based sections. | `repo@20f6416:…#L39,L100` | **verified** | — |
+| **T-022** | Tier 1 scope: `dim_geo_regions.tier = 'Tier 1'`, written `UPPER(g.tier) = 'TIER 1'` in the mart-based sections. | `repo@20f6416:…#L42,L100` | **verified** | — |
 | **T-022a** | ⚠️ **Tier encoding drifts.** Card 32713 uses `Tier1` / `Tier2` (**no space**) against `TIER_STATUS` on `prod_curated.trucks.GEO_REGIONS_ROI`, not `dim_geo_regions.tier`. | `metabase:card/32713`, read 2026-08-14 | **verified** | Different column, different literal. A Tier selection can silently return empty → `CONTEXT.md` hard rule 9 |
 | **T-022b** | ⚠️ Tier is also derived by a hardcoded `CASE geo_region_id IN (1,2,3,4,5,6,8,9) THEN 'Tier 1' ELSE 'Tier 2'` repeated across ≥8 cards on `4146`. | `nb4146` scope notes | unverified | A business rule buried in SQL rather than a governed dimension → `G-009` |
 | **T-023** | **NCR = `geo_region_id = 2`.** Used only to split 10ft. | `repo@20f6416:…#L381,L499` | **verified** | The same id is "Delhi" in card 32713's default → `T-024a` |
@@ -116,11 +116,11 @@ consolidates the OMS and SO legs.
 
 | id | statement | source_ref | confidence | note |
 |---|---|---|---|---|
-| **T-070** | `pack:§0` **writes a physical table**: `CREATE OR REPLACE TABLE dev_eldoria.sandbox.mbr_mapping_v2`. | `repo@20f6416:…#L26` | **verified** | The only write in the pack. Everything else is `SELECT` |
+| **T-070** | `pack:§0` **writes a physical table**: `CREATE OR REPLACE TABLE dev_eldoria.sandbox.mbr_mapping_v2`. | `repo@20f6416:…#L29` | **verified** | The only write in the pack. Everything else is `SELECT` |
 | **T-071** | **Every pack section except `§5` depends on it** — `§1`, `§2`, `§2a`, `§3`, `§3a`, `§4`, `§6`. | Read from the SQL of each section, 2026-08-14 | **verified** | — |
 | **T-072** | ⚠️ **The pack's own caveat is wrong.** It states *"sections 1–4 depend on `mbr_mapping_v2`"* and omits **`§6`**, which joins it twice. | `repo@20f6416:…#L532` vs `#L494,L505` | **verified** | A source contradicting itself, recorded not corrected (`CONTRIBUTING.md` §8.5) → `G-011` |
-| **T-073** | It is a **sandbox table with no refresh contract**. Nothing schedules it; nothing records when it was last built. | `repo@20f6416:…#L26`; absence of any orchestration reference | **verified** | Any number derived from it is exactly as stale as the last manual run → `CONTEXT.md` hard rule 7 |
-| **T-074** | Its distance columns come from `fact_order_fares` (`fare_type = 1`, `is_current`, FO leg) and `fact_quotations.google_distance_in_kms` (SO leg), coalesced FO-first. **Both already in km.** | `repo@20f6416:…#L44–L57,L69` | **verified** | — |
+| **T-073** | It is a **sandbox table with no refresh contract**. Nothing schedules it; nothing records when it was last built. | `repo@20f6416:…#L29`; absence of any orchestration reference | **verified** | Any number derived from it is exactly as stale as the last manual run → `CONTEXT.md` hard rule 7 |
+| **T-074** | Its distance columns come from `fact_order_fares` (`fare_type = 1`, `is_current`, FO leg) and `fact_quotations.google_distance_in_kms` (SO leg), coalesced FO-first. **Both already in km.** | `repo@20f6416:…#L47–L58,L69` | **verified** | — |
 
 ---
 

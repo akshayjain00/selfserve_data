@@ -57,7 +57,8 @@ would change about the reported number.** A delta without a stated consequence i
 ### M-002 — Total Placed (demand base) ⚠️ `unverified`
 - **Definition:** count of HCV demand units placed in the month.
 - **Formula:** `COUNT(unique_id)` over rows filtered `COALESCE(order_status, 5) IN (4,5)`.
-- **Implementation:** `repo@20f6416:…#L170` (`§2`), `#L217` (`§2a`), `#L511` (`§6`)
+- **Implementation:** count at `repo@20f6416:…#L170` (`§2`), `#L217` (`§2a`), `#L511` (`§6`); the
+  filter excerpted below is `§2`'s `#L152-L155` *(cite split 2026-12-10, gate B8)*
   ```sql
   WHERE m.customer_mobile <> '0000000001'
     AND m.vehicle_mapping IN ('9ft','10ft','14ft','17ft','19ft')
@@ -89,10 +90,11 @@ would change about the reported number.** A delta without a stated consequence i
 - **Implementation:** `repo@20f6416:…#L172` (`§2`), `#L219` (`§2a`), `#L513` (`§6`)
   ```sql
   COUNT(CASE WHEN order_status = 4 THEN unique_id END)  AS completed_orders
-  -- order_status is fo.fo_status, UN-coalesced by the mart: NULL for SO-only rows
   ```
-- **confidence: `verified`** — read directly from the SQL. `order_status` is `fo.fo_status`
-  **un-coalesced** (`T-001`).
+- **confidence: `verified`** — read directly from the SQL. The `order_status` read here is the pack's
+  `COALESCE(m.order_status, 5)` (`#L142`), so SO-only rows arrive as `5` and never count. The mart
+  column underneath is `fo.fo_status` **un-coalesced** — NULL for SO-only rows (`T-001`). *(Corrected
+  2026-12-10, gate B7: the excerpt carried a comment line that is not in the pack.)*
 - **store_ref:** `metric.porter.completed_order_count` — `SUM(completed_orders)` on
   `trucks_daily_demand_summary` · owners `vinay.nadig@`, `lfc.da@` · approved `sandip.dogra@` 2026-06-19
 - **migration:** the store column carries **no visible `deleted_at IS NULL`, `order_type = 0` or
@@ -182,8 +184,9 @@ would change about the reported number.** A delta without a stated consequence i
   ```
 - **confidence: `unverified`** — **the pack disagrees with itself.** `§3`/`§3a` count the numerator
   `COUNT(DISTINCT CASE WHEN order_status = 4 …)`; `§6` uses `COUNT(CASE WHEN order_status = 4 …)`.
-  Wherever `unique_id` repeats in `cat`, the two sections return **different numbers for the same
-  metric name** → `G-070`
+  **The two differ only if `unique_id` repeats within a `cat` group**, and that has never been
+  tested. Until it is, the disagreement is conditional, not shown → `G-070`, `G-111`
+  *(restated 2026-12-10, gate C5)*
 - **store_ref:** **`none`** — depends on `M-005`, which has none.
 - **migration:** blocked behind `M-005`. Nothing to migrate to.
 - **inventory_ref:** `nb1882:M007` · `nb4146:M006`
@@ -250,7 +253,7 @@ would change about the reported number.** A delta without a stated consequence i
 - **Reported values:** see the snapshot in [business.md](./business.md).
 - **aliases:** completed orders (OMS), OMS completions
 
-### M-009 — Revenue ✅ `verified`
+### M-009 — Revenue ⚠️ `unverified`
 - **Definition:** trip revenue on completed HCV orders, gross of Porter-borne discounts.
 - **Formula:** `SUM(ceil(fare) + coupon_discount + referral_discount + subscription_discount)` over
   `fare_type = 2 AND is_current`.
@@ -259,9 +262,11 @@ would change about the reported number.** A delta without a stated consequence i
   ROUND(SUM(CASE WHEN A.fare_type = 2 AND A.is_current
        THEN ceil(A.fare) + A.coupon_discount + A.referral_discount + A.subscription_discount END),2) AS final_total_fare
   ```
-- **confidence: `verified`** — and **reconciled**: the pack states revenue *"validated to match the
+- **confidence: `unverified`** — downgraded 2026-12-10 per gate finding C2 (`kb-build/GATE-2026-11-30.md`).
+  It read `verified` and **reconciled** on the pack's own assertion that revenue is *"validated to match the
   OMS+SO canonical logic to the rupee for May–Jul (SO branch added only ~18 zero-revenue orders in
-  Jul)"* (`#L536`). Units are **rupees**, not paise (`T-030`).
+  Jul)"* (`#L536`). That is a self-report no KB check has reproduced, and the units are still
+  unconfirmed: **rupees, not paise** is inferred (`T-030`), but `G-010` is open. Re-verify when `G-010` closes.
 - **store_ref:** `metric.porter.revenue` — `SUM(revenue)` on `trucks_daily_demand_summary`, whose
   measure `daily_revenue` is documented *"ceil(fare) + coupon + referral + subscription discounts"*
   · owners `vinay.nadig@`, `lfc.da@` · approved `sandip.dogra@` 2026-06-19
@@ -343,7 +348,8 @@ would change about the reported number.** A delta without a stated consequence i
 - ⚠️ `§4`'s category is the **exclusive** `CASE` form with no 10ft overall row, unlike `§2`/`§3`/`§6`
   (`T-024a`)
 - **Reported values:** see the snapshot in [business.md](./business.md).
-- **aliases:** ATA, time to accept, acceptance latency, allocation time
+- **aliases:** time to accept, acceptance latency, allocation time · **not** ATA, which is arrival at
+  pickup (`B-048`); the pack's header calls `§4` "ATA" loosely → `G-110` *(ATA alias dropped 2026-12-10, gate C3)*
 
 ### M-012 — MAP (Monthly Active Partners) ✅ `verified`
 - **Definition:** distinct HCV Tier-1 partners with at least one qualifying login-day in the month.
@@ -389,8 +395,8 @@ reason. Per [CONTRIBUTING.md](./CONTRIBUTING.md) §8.5 these are recorded, never
 | what | the error | evidence | gap |
 |---|---|---|---|
 | **The pack's own caveat list** | States *"sections 1–4 depend on `mbr_mapping_v2`"*. **`§6` depends on it too** — every section except `§5` does | `#L532` vs `#L494`, `#L505` | `G-011` |
-| **`pack:§6` vs `§3`/`§3a`** | `§6` drops `DISTINCT` on the completed count, so `unique_ff_pct` **disagrees between sections of the same pack** | `#L300` vs `#L513` | `G-070` |
-| **`pack:§1` vs `§0`/`§2`** | Tier predicate is case-sensitive `g.tier = 'Tier 1'` in `§1`, defensive `UPPER(g.tier) = 'TIER 1'` elsewhere | `#L100` vs `#L42`, `#L154` | `G-072` |
+| **`pack:§6` vs `§3`/`§3a`** | `§6` drops `DISTINCT` on the completed count, so `unique_ff_pct` **can disagree between sections of the same pack** — only if `unique_id` repeats within a group, untested (`G-111`) | `#L300` vs `#L513` | `G-070` |
+| **`pack:§1` vs `§0`/`§2`** | Tier predicate is case-sensitive `g.tier = 'Tier 1'` in `§1` **and `§5`**, defensive `UPPER(g.tier) = 'TIER 1'` elsewhere | `#L100`, `#L436` vs `#L42`, `#L154` | `G-072` |
 | **`metabase:card/55527`** | Column aliased `allocation_time_minutes` and commented *"(minutes)"* while the expression computes **seconds**. Only the alias and comment are wrong | card native SQL | `G-073` |
 | **`metabase:card/38998`** | Hardcodes `Vehicle_Category in ('9ft','10ft','14ft','17ft')` — **silently excludes 19ft** while offering `19ft` in its own filter widget | card native SQL | `G-075` |
 | **`metabase:card/33212`** | Numerator and denominator come from **different tables at different grains** joined on date, so `FF_bh` is **not bounded at 1 by construction**. Also mixes `login_date <= end` against `created_at < end` | card native SQL | `G-076` |
@@ -610,7 +616,7 @@ transcription drops `L4 Tickets` → `Core Platforms`, one of the six misaligned
 `G-103`, and read **Core Platforms 7** in the table below, not the 6 the JSON still says.* Neither
 Notion inventory carries this, and the
 Sheet's equivalent column was not brought into §2. **This is the additive half of the coverage map**
-(`D-028`) — and it supplies the named target that 107 class-G gaps otherwise share generically.
+(`D-028`) — and it supplies the named target that 129 class-G gaps otherwise share generically.
 
 | thread | n | metrics |
 |---|---|---|
@@ -679,8 +685,14 @@ auditable line by line.
 | | count |
 |---|---|
 | Full `M-###` entries (§1) | **12** |
-| Index rows (§2) | **107** |
-| **Total distinct HCV metrics in this KB** | **119** |
+| Index rows (§2) | **129** |
+| **Total distinct HCV metrics in this KB** | **141** |
+
+> **Corrected 2026-12-10 (gate B1/C4): this table read 107 / 119.** It was never re-tallied after
+> `D-029` added index rows 108-129 (**+22**: 16 `dash6248`, 5 `dash3823`, 1 on both — §2 preamble).
+> The index chain is therefore **99 (`D-026`) + 8 (`D-028`) + 22 (`D-029`) = 129**, and
+> **12 + 129 = 141**, matching `CONTEXT.md`. Recounted by script: §2 holds rows 1-129, contiguous,
+> no duplicates.
 
 > ⚠️ **12 full entries ≠ 12 source metric identities.** They retire **11** — **MAP has no metric row
 > in any of the three sources.** It appears only inside `nb4146:M016`'s notes, as the governed-store
@@ -716,4 +728,6 @@ and cannot carry SO-only demand. Counted as named; the delta is stated in its en
 | **1+1+4+1+2+3 = 12** ✓ | | |
 
 **Entries inheriting the `G-030` denominator defect: 4** — `M-001`, `M-004`, `M-006`, `M-007`. All
-four are ratios whose denominator is `M-002`.
+four divide by `M-002`'s population: `M-001` and `M-007` by `M-002`, `M-004` by `M-002` less
+customer-attributed cancels, and `M-006` by **`M-005`** (`M-002` deduped). *(Corrected 2026-12-10,
+gate C8/B4: this said all four denominators are `M-002`.)*
