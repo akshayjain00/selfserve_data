@@ -82,8 +82,8 @@ Steps map 1:1 onto DESIGN.md §14.
 | 4 | `dashboards.md` — registers first, then cards (§6.8) | **done** |
 | 5 | `GAPS.md` — 45 explicit rows across classes A–H + 98 class-G | **done** |
 | 6 | `CONTEXT.md` — entry point, 145/150 lines, written last (§6.2) | **done** |
-| 7 | Verification gate (§15) | ⚠️ **PARTIAL** — mechanical re-run **PASS** 2026-09-07; **Checker A completed** (42 findings, `b210da4`); **B and C never ran** (`D-024`) — superseded 2026-11-30: B and C ran, gate **FAILED** (`GATE-2026-11-30.md`). 2026-12-10: owner default applied (C1, C2) and mechanical fixes folded in (`D-031`); remaining findings open — gate re-run needed |
-| 8 | `WALKTHROUGH.md` + published artifact (§6.9) | **BLOCKED on step 7** — but **no longer blocked on Metabase** (`D-030` ruling 3) |
+| 7 | Verification gate (§15) | ⚠️ **PARTIAL** — mechanical re-run **PASS** 2026-09-07; **Checker A completed** (42 findings, `b210da4`); **B and C never ran** (`D-024`) — superseded 2026-11-30: B and C ran, gate **FAILED** (`GATE-2026-11-30.md`). 2026-12-10: owner default applied (C1, C2) and mechanical fixes folded in (`D-031`). **Re-gated 2026-12-10: PASS-WITH-FIXES** — C1-C5 resolved, no new HIGH; N1-N6, `G-111`, C7, B10, B11 and an email scrub folded in (`D-032`). C6, C9-C13 open, non-blocking |
+| 8 | `WALKTHROUGH.md` + published artifact (§6.9) | **Unblocked 2026-12-10** — step 7 PASS-WITH-FIXES (`D-032`); not started. No longer blocked on Metabase (`D-030` ruling 3) |
 
 ## Sources
 
@@ -133,6 +133,20 @@ DESIGN.md §13; these become `GAPS.md` rows at step 5 and `WALKTHROUGH.md` §9 a
 - **Time-to-accept** — store mean/notification-clocked vs pack percentiles/order-clocked (new)
 - CADF attribution base — total demand vs CADF
 - Argus posture — is HCV self-serve targeting the store, or working around it?
+- **Gate MEDs left open on 2026-12-10 (`D-032`), each with a recommended default:**
+  - **C6** — `M-007` migration (a) attributes the `driver_id` spread to SO-only rows, but the spread
+    (0.75 pp) dwarfs the SO-only share (0.22%, Jun). *Default:* say the mechanism is unexplained.
+  - **C9** — hard rule 3 bans query results, yet `business.md` §7 holds them. *Default:* carve out §7
+    explicitly in `CONTEXT.md`, trading a line to stay at 150.
+  - **C10** — `M-011` is `verified` while its 3600 s tail cut is unsized and biases p90 down.
+    *Default:* `M-011` → `unverified`; size the >3600 s share with one read-only aggregate.
+  - **C11** — the dedup `LEAD` partitions by customer only, so cross-category rebooks are marked
+    duplicates (pack `#L244`). *Default:* open a gap.
+  - **C12** — any period outside May–Jul lands silently in the `unknown` distance bucket
+    (`mbr_mapping_v2` window, pack `#L44-45`). *Default:* add a hard rule, trading a `CONTEXT.md` line.
+  - **C13** (LOW) — no query-rules / SOP file like the PTL KB's. *Default:* add one at step 8 or after.
+- **Git history still holds the scrubbed employee addresses** (public repo), and `DECISIONS.md`
+  holds 7 (append-only). Removal needs a history rewrite + force-push — owner's call (`D-032`).
 
 ## Risks being carried
 
@@ -203,6 +217,7 @@ gap status vocabulary conforms.
 | 2026-11-30 | Adversarial check (Checker C) | **FAIL** — 5 HIGH, 7 MED, 1 LOW. See `GATE-2026-11-30.md` |
 | 2026-11-30 | Zero-context loadability test | **PASS** — 3/3 tasks routed to the expected file. See `GATE-2026-11-30.md` |
 | 2026-12-10 | Fix round on the 2026-11-30 gate (`D-031`) | C1 relabelled, M-009 → `unverified`; B1-B9, C3, C4, C5, C8 folded in. `derive.py --check` in sync; `CONTEXT.md` 150/150; §2 rows 1..129 contiguous; gap tally recounted by script. **Not re-gated** |
+| 2026-12-10 | Re-gate + fix round (`D-032`) | **PASS-WITH-FIXES** — C1-C5 resolved, no new HIGH; N1-N6 fixed; `G-111` closed (51 groups, 0 differ); C7, B10, B11 fixed; 47 addresses scrubbed from `kb/`. `derive.py --check` in sync; `CONTEXT.md` 150/150; tally 69 · 2 · 16 · 44 · 7 |
 
 ---
 

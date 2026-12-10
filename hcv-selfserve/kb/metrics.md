@@ -31,6 +31,7 @@ would change about the reported number.** A delta without a stated consequence i
       SELECT
           order_month, category, distance_bucket,
           COUNT(unique_id)                                     AS total_placed,
+  ...
           COUNT(CASE WHEN order_status = 4 THEN unique_id END)  AS completed_orders,
   ...
       ROUND(completed_orders / NULLIF(total_placed, 0), 4)      AS ff_pct,
@@ -39,13 +40,15 @@ would change about the reported number.** A delta without a stated consequence i
   but the formula is not: three denominators are live in production under this one name, and the
   denominator carries a structural defect (below). Designation and definition are separate claims.
 - **store_ref:** `metric.porter.completion_rate` — label **"Fulfilment Rate"**, `SUM(completed_orders) / SUM(demand)`
-  · owners `vinay.nadig@theporter.in`, `lfc.da@theporter.in` · approved `sandip.dogra@theporter.in` 2026-06-19
+  · owners [OLC metric owner], [LFC data-analytics alias] · approved [OLC metric-store approver] 2026-06-19
   · `T+1` daily · `source_updated_at: 2026-08-13T18:02:11Z`
 - **migration:** the store's `demand` is *"orders created (completed + cancelled)"* — **the same
-  concept** as the pack's `COALESCE(order_status,5) IN (4,5)`. Pack and store **agree**; the
-  dashboards are what diverge (`G-031`). Closing the delta moves FF onto the OLC KPI tree where
-  FF + CADF + CBDF + stockout + missed decompose to 1 of demand. **Cost:** the number shifts by the
-  test-mobile share plus any non-(4,5) rows, and **the distance split is lost entirely** (`G-037`).
+  concept** as the pack's `COALESCE(order_status,5) IN (4,5)`. Pack and store agree on the concept,
+  not the population: the store drops every SO-only demand unit (`M-002`). The dashboards diverge
+  further (`G-031`). Closing the delta moves FF onto the OLC KPI tree where FF + CADF + CBDF +
+  stockout + missed decompose to 1 of demand. **Cost:** the number shifts by the SO-only share
+  (`M-002`, `G-030`), the test-mobile share and any non-(4,5) rows, and **the distance split is lost
+  entirely** (`G-037`). *(C7 fixed 2026-12-10, `D-032`)*
 - **inventory_ref:** `nb1882:M005` · `nb1882:M011` ("Completion %" — the inventory itself calls it *"redundant with Fulfilment %"*) · `nb4146:M005` · `gsheet:33`
 - **grain:** `§2`/`§6` month × category × distance · `§2a` month × distance
 - ⚠️ **Three denominators are live in production under the name "fulfilment"** → `G-031`
@@ -76,7 +79,7 @@ would change about the reported number.** A delta without a stated consequence i
   `metric.porter.total_orders` is nearer in shape but is FO-only, so it structurally cannot carry
   SO-only demand. **No dbt metric is defined on `hcv_overall_demand_mart` at all** (`metrics: null`).
 - **inventory_ref:** `nb1882:M001` · `nb4146:M001` · `gsheet:27`
-- **grain:** month × category × distance (`§2`/`§6`); month × distance (`§2a`)
+- **grain:** `§2` month × category × distance · `§2a` month × distance (emitted at `#L179`/`#L226`; `§6` computes it at `#L511` but outputs only ratios)
 - ⚠️ `T-002` — `COALESCE(order_status, 5)` makes a NULL status a **cancellation**, and on SO-only
   rows status is NULL *by construction* → `G-030`
 - ⚠️ All four `dashboard/6406` cards have `-- and o.status in (4,5)` **commented out**, so their
@@ -96,7 +99,7 @@ would change about the reported number.** A delta without a stated consequence i
   column underneath is `fo.fo_status` **un-coalesced** — NULL for SO-only rows (`T-001`). *(Corrected
   2026-12-10, gate B7: the excerpt carried a comment line that is not in the pack.)*
 - **store_ref:** `metric.porter.completed_order_count` — `SUM(completed_orders)` on
-  `trucks_daily_demand_summary` · owners `vinay.nadig@`, `lfc.da@` · approved `sandip.dogra@` 2026-06-19
+  `trucks_daily_demand_summary` · owners [OLC metric owner], [LFC data-analytics alias] · approved [OLC metric-store approver] 2026-06-19
 - **migration:** the store column carries **no visible `deleted_at IS NULL`, `order_type = 0` or
   test-mobile exclusion**, so **the count would rise** by whatever those filters currently remove.
   Sibling `completed_orders_finance` is keyed on **job-end date** rather than order-creation, which
@@ -122,12 +125,12 @@ would change about the reported number.** A delta without a stated consequence i
   ...
   ROUND(completed_orders / NULLIF(total_placed - customer_cancelled, 0), 4)  AS e_ff_pct
   ```
-- **confidence: `unverified`** — the pack is clear, but the only live implementation disagrees with
-  it and has two competing definitions of its own.
+- **confidence: `unverified`** — the pack is clear, but live implementations disagree with it and with
+  each other: three formulas, two on card 28681 (one suppressed) and a third on `dash6248:MR018` (`G-034`).
 - **store_ref:** **`none`.** `list_metrics(name="effective")` returns **0 rows**. No
   effective-fulfilment metric exists in the semantic layer.
 - **migration:** nothing to migrate *to*. **`next_action`: propose `metric.porter.effective_fulfilment`**
-  to `vinay.nadig@theporter.in` / `lfc.da@theporter.in` — but only after `G-034` settles which
+  to [OLC metric owner] / [LFC data-analytics alias] — but only after `G-034` settles which
   attribution basis is canonical, since the two live implementations disagree on the columns.
 - **inventory_ref:** `nb1882:M006` · `gsheet:34`
 - **grain:** `§2` month × category × distance · `§2a` month × distance (not emitted by `§6`)
@@ -184,9 +187,9 @@ would change about the reported number.** A delta without a stated consequence i
   ```
 - **confidence: `unverified`** — **the pack disagrees with itself.** `§3`/`§3a` count the numerator
   `COUNT(DISTINCT CASE WHEN order_status = 4 …)`; `§6` uses `COUNT(CASE WHEN order_status = 4 …)`.
-  **The two differ only if `unique_id` repeats within a `cat` group**, and that has never been
-  tested. Until it is, the disagreement is conditional, not shown → `G-070`, `G-111`
-  *(restated 2026-12-10, gate C5)*
+  **The two differ only if `unique_id` repeats within a `cat` group.** Tested 2026-12-10: 51 groups
+  (May–Jul 2026), 0 differ, so the disagreement is latent → `G-070`, `G-111` (closed)
+  *(restated 2026-12-10, gate C5; `D-032`)*
 - **store_ref:** **`none`** — depends on `M-005`, which has none.
 - **migration:** blocked behind `M-005`. Nothing to migrate to.
 - **inventory_ref:** `nb1882:M007` · `nb4146:M006`
@@ -209,8 +212,8 @@ would change about the reported number.** A delta without a stated consequence i
 - **confidence: `unverified`** — the formula is clear; **the key is contested and the denominator
   is defective.**
 - **store_ref:** `metric.porter.allocation_rate` — `count_distinct(order_id WHERE driver_id IS NOT NULL) / count_distinct(order_id)`
-  on `fact_orders` · owners `thejas.ravi@`, `utkarsh.dixit@`, `sanjeev.mishra@` (domain **ALLOCATION**)
-  · approved `sanjeev.mishra@` 2026-08-07 · `T+1` **hourly**
+  on `fact_orders` · owners [allocation co-owner 1], [allocation co-owner 2], [allocation-domain owner] (domain **ALLOCATION**)
+  · approved [allocation-domain owner] 2026-08-07 · `T+1` **hourly**
 - **migration:** **two different migrations with different costs, both must be stated.**
   (a) *Key swap only* — moving to `driver_id` raises Allocation % by the SO-only share carrying a
   non-null `so_driver_id`. (b) *Adopting the store metric wholesale* — its denominator is
@@ -219,7 +222,7 @@ would change about the reported number.** A delta without a stated consequence i
 - **inventory_ref:** `nb1882:M004` · `nb4146:M007` · `gsheet:35`
 - **grain:** `§2`/`§6` month × category × distance · `§2a` month × distance (`#L218`, `orders_allocated`)
 - ⚠️ **`fo_driver_id` vs `driver_id`** — `fo_driver_id` exists in **exactly one model
-  platform-wide**; `driver_id` in 414. Two governance chains disagree across three source models → `G-032`
+  platform-wide**; `driver_id` in 401 (`G-032`). Two governance chains disagree across three source models → `G-032`
 - ⚠️ **The denominator defect (`G-030`) bites hardest here** — SO-only rows are unallocatable *by
   construction*, not by outcome
 - **Reported values:** see the snapshot in [business.md](./business.md).
@@ -231,11 +234,14 @@ would change about the reported number.** A delta without a stated consequence i
 - **Implementation:** `repo@20f6416:…#L86-L101, #L120` (`pack:§1`)
   ```sql
   FROM prod_curated.oms_public.orders o
+  ...
   WHERE date(o.created_at + interval '330 minutes') >= '2026-05-01'
+  ...
     AND o.deleted_at IS NULL
     AND o.order_type = 0
     AND o.customer_mobile <> '0000000001'
     AND o.status = 4
+  ...
     AND g.tier = 'Tier 1'
   ```
 - **confidence: `verified`**
@@ -245,8 +251,8 @@ would change about the reported number.** A delta without a stated consequence i
   agree — store `order_created_date_ist` vs pack `created_at + 330 min`.
 - **inventory_ref:** `nb1882:M002`
 - **grain:** `§1` month × distance
-- ⚠️ **Distinct from `M-003`** — different object, different date axis, different window bounds
-  (`<= '2026-07-31'` inclusive vs `< '2026-08-01'` half-open), and **SO-only rows are absent here by
+- ⚠️ **Distinct from `M-003`** — different object and different date axis; the window is the same,
+  written two ways (`<= '2026-07-31'` on a date vs `< '2026-08-01'`); and **SO-only rows are absent here by
   construction** → `G-012`
 - ⚠️ `§1` uses `g.tier = 'Tier 1'` (case-sensitive) while `§0`/`§2` use `UPPER(g.tier) = 'TIER 1'`
   → `G-072`
@@ -269,7 +275,7 @@ would change about the reported number.** A delta without a stated consequence i
   unconfirmed: **rupees, not paise** is inferred (`T-030`), but `G-010` is open. Re-verify when `G-010` closes.
 - **store_ref:** `metric.porter.revenue` — `SUM(revenue)` on `trucks_daily_demand_summary`, whose
   measure `daily_revenue` is documented *"ceil(fare) + coupon + referral + subscription discounts"*
-  · owners `vinay.nadig@`, `lfc.da@` · approved `sandip.dogra@` 2026-06-19
+  · owners [OLC metric owner], [LFC data-analytics alias] · approved [OLC metric-store approver] 2026-06-19
 - **migration:** **the per-order fare construction is token-for-token identical**, including the
   absence of any `/100`. The delta is population and grain only. **Cost: the rupee figure should not
   move on definitional grounds** — this is the cheapest migration in the set. What is lost is the
@@ -298,8 +304,8 @@ would change about the reported number.** A delta without a stated consequence i
 - **confidence: `unverified`** — **five** AOV formulas are live: three on `1882`, one on `4146`, plus the store.
 - **store_ref:** `metric.porter.average_order_value` —
   `SUM(total_revenue_without_registration_income) / NULLIF(SUM(comp_orders), 0)` on
-  `finance_mis_india_calculated_metrics` · owners `arpanbarnwal@`, `mahiteshpoojary@`,
-  `finanalytix@` (domain **finance business**) · approved `satyavijay.sawarkar@` 2026-05-18 · **`T-1`** daily
+  `finance_mis_india_calculated_metrics` · owners [Finance-MIS owner 1], [Finance-MIS owner 2],
+  [Finance-analytics alias] (domain **finance business**) · approved [Finance-MIS approver] 2026-05-18 · **`T-1`** daily
 - **migration: `NOT EQUIVALENT`.** This is the one metric where the store is a **genuinely different
   number**, not a differently-filtered one. Three divergences compound: the numerator adds
   **cashback, premium_discount, porter_gold and rewards_coins** on a **GST-stripped** base; the
@@ -330,7 +336,7 @@ would change about the reported number.** A delta without a stated consequence i
 - **confidence: `verified`** — read directly from the SQL.
 - **store_ref:** `metric.porter.avg_time_to_accept_seconds` —
   `total_accept_seconds / accepted_notifications` on `fact_notification_services_order_acceptances_v2`
-  · owner `sanjeev.mishra@` (domain **ALLOCATION**) · approved 2026-07-23
+  · owner [allocation-domain owner] (domain **ALLOCATION**) · approved 2026-07-23
 - **migration: `NOT EQUIVALENT` — three axes differ at once.** The pack starts the clock at **order
   placement**; the store at **notification sent**. The pack reports **percentiles**; the store a
   **mean**. The pack's unit is **one order**; the store's is **one notification batch**.
@@ -361,13 +367,13 @@ would change about the reported number.** A delta without a stated consequence i
   ```
 - **confidence: `verified`** — read directly from the SQL.
 - **store_ref:** `metric.porter.map` — `COUNT(DISTINCT driver_id) WHERE total_completed_orders >= 1`
-  on `mart_partner_daily_performance_summary` · owner `ankush.lohani@theporter.in` (domain `plc`)
-  · approved `sandip.dogra@` 2026-06-24 · `T+1` daily
+  on `mart_partner_daily_performance_summary` · owner [PLC partner-metrics owner] (domain `plc`)
+  · approved [OLC metric-store approver] 2026-06-24 · `T+1` daily
 - **migration: definition change only — no new modelling.** The store's source model **already
   carries `business_login_hours`**, plus `date`, `driver_id`, `geo_region_id`, `tier` and
   `vehicle_mapping`; and the pack's own source `fact_active_partners` is a **direct upstream** of it.
   Only a **measure declaration** is missing. **`next_action`: declare a login-based measure in
-  `models/semantics/mart_partner_daily_performance_summary_semantic.yml`**, owner `ankush.lohani@`.
+  `models/semantics/mart_partner_daily_performance_summary_semantic.yml`**, owner [PLC partner-metrics owner].
   **Cost, and it is not small:** (a) the store column is deduplicated to the **first-ranked vehicle
   per driver-day** while the pack **sums across** vehicles, so a literal re-implementation qualifies
   **fewer** driver-days; (b) adopting the store's *order-based* definition instead **reduces** MAP,
@@ -395,7 +401,7 @@ reason. Per [CONTRIBUTING.md](./CONTRIBUTING.md) §8.5 these are recorded, never
 | what | the error | evidence | gap |
 |---|---|---|---|
 | **The pack's own caveat list** | States *"sections 1–4 depend on `mbr_mapping_v2`"*. **`§6` depends on it too** — every section except `§5` does | `#L532` vs `#L494`, `#L505` | `G-011` |
-| **`pack:§6` vs `§3`/`§3a`** | `§6` drops `DISTINCT` on the completed count, so `unique_ff_pct` **can disagree between sections of the same pack** — only if `unique_id` repeats within a group, untested (`G-111`) | `#L300` vs `#L513` | `G-070` |
+| **`pack:§6` vs `§3`/`§3a`** | `§6` drops `DISTINCT` on the completed count, so `unique_ff_pct` **can disagree between sections of the same pack** — only if `unique_id` repeats within a group; 0 of 51 groups do, May–Jul 2026 (`G-111`, closed) | `#L300` vs `#L513` | `G-070` |
 | **`pack:§1` vs `§0`/`§2`** | Tier predicate is case-sensitive `g.tier = 'Tier 1'` in `§1` **and `§5`**, defensive `UPPER(g.tier) = 'TIER 1'` elsewhere | `#L100`, `#L436` vs `#L42`, `#L154` | `G-072` |
 | **`metabase:card/55527`** | Column aliased `allocation_time_minutes` and commented *"(minutes)"* while the expression computes **seconds**. Only the alias and comment are wrong | card native SQL | `G-073` |
 | **`metabase:card/38998`** | Hardcodes `Vehicle_Category in ('9ft','10ft','14ft','17ft')` — **silently excludes 19ft** while offering `19ft` in its own filter widget | card native SQL | `G-075` |
@@ -626,7 +632,7 @@ Sheet's equivalent column was not brought into §2. **This is the additive half 
 | **Finance** | 1 | **AOV** |
 
 > **`Finance` on AOV independently corroborates `G-033`.** This KB found `metric.porter.average_order_value`
-> to be **Finance-MIS lineage**, owned by `arpanbarnwal@` / `finanalytix@` — reached from the dbt
+> to be **Finance-MIS lineage**, owned by [Finance-MIS owner 1] / [Finance-analytics alias] — reached from the dbt
 > catalog. The Argus DD's `Rightful Thread owning the metric` column also assigns AOV to the
 > **Finance** thread. ⚠️ **Corrected 2026-08-27: this said "the coverage map, built from a different
 > document entirely" — it was not a different document.** The coverage map *is* the Argus DD

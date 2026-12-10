@@ -39,7 +39,7 @@ Full definitions: [metrics.md](./metrics.md). ⚠️ = **do not quote without re
 | M-003 | Completed Orders (mart) | `COUNT(CASE WHEN order_status = 4 …)` | `verified` |
 | M-004 | Effective Fulfilment % | `completed / (placed − customer-attributed cancels)` | ⚠️ `unverified` (`G-034`) |
 | M-005 | Unique Demand | placed minus cancel-and-rebook duplicates (`B-062`) | `verified` |
-| M-006 | Unique Fulfilment % | `completed / unique_demand` | ⚠️ `unverified` — §6 and §3 may disagree (`G-070`, `G-111`) |
+| M-006 | Unique Fulfilment % | `completed / unique_demand` | ⚠️ `unverified` — §6 lacks `DISTINCT`; agrees May–Jul 2026 (`G-070`, `G-111` closed) |
 | M-007 | Allocation % | `COUNT(fo_driver_id IS NOT NULL) / total_placed` | ⚠️ `unverified` (`G-030`, `G-032`) |
 | M-008 | Completed Orders (OMS) | `COUNT(DISTINCT o.id)` where `status = 4` | `verified` |
 | M-009 | Revenue | `SUM(ceil(fare) + coupon + referral + subscription)`, `fare_type=2` | ⚠️ `unverified` — pack self-report only; units `G-010` |
@@ -62,7 +62,7 @@ fingerprinted (`G-084`, `G-085`).
 
 1. **`order_status`: `4 = completed`, `5 = cancelled` — the OPPOSITE of PTL**, whose KB sits beside
    this one (`T-001`, `T-003`, `G-078`). `COALESCE(order_status, 5)` silently makes NULL a
-   cancellation, 12 times over (`T-002`).
+   cancellation, 11 times in SQL (`T-002`).
 2. **The category dimension contains overlapping members.** In `pack:§2`/`§3`/`§6` a `10ft` row
    coexists with `10ft - NCR` and `10ft - non NCR`, so **summing across category double-counts every
    10ft order** (`T-024`). `§4` does not (`T-024a`).
@@ -121,7 +121,7 @@ hcv-selfserve/
   hcv_metrics_queries.md   ← the pack, rung 1 — pinned repo@20f6416
   kb/                      ← you are here
   coverage-map/            ← derived PROJECTION, NOT a source · regenerate with `derive.py`, never hand-edit
-  kb-build/                ← DESIGN · DECISIONS (D-001..D-030) · BOARD — process trail, not KB content
+  kb-build/                ← DESIGN · DECISIONS (D-001..D-032) · BOARD — process trail, not KB content
 ```
 
 **Provenance format:** `repo@<sha>:<path>#L<n>` — never a bare path or branch name. Two clones exist

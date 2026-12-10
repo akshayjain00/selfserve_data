@@ -123,7 +123,7 @@ target actually demands.
 
 | id | statement | source_ref | confidence |
 |---|---|---|---|
-| **B-070** | **Every store metric carries named ownership and an approval record** — `business_owner`, `technical_owner`, `approved_by`, `approval_date`, and a governance `version`. Example: `metric.porter.map` — business owner `ankush.lohani@theporter.in`, approved by `sandip.dogra@theporter.in` on 2026-06-24, version 1.0. | `store:metric.porter.map` `metricMetadata.meta` | **verified** |
+| **B-070** | **Every store metric carries named ownership and an approval record** — `business_owner`, `technical_owner`, `approved_by`, `approval_date`, and a governance `version`. Example: `metric.porter.map` — business owner [PLC partner-metrics owner], approved by [OLC metric-store approver] on 2026-06-24, version 1.0. | `store:metric.porter.map` `metricMetadata.meta` | **verified** |
 | **B-070a** | This gives every migration gap a **real `next_action` target**. Where a store counterpart exists, its owner is the person the gap is blocked on — no separate ownership exercise is needed. | derived from `B-070` | **verified** |
 | **B-071** | ⚠️ **The store defines MAP as order-based** — `COUNT(DISTINCT driver_id) WHERE total_completed_orders >= 1`, monthly. The pack defines it as **login-based** — a partner-day with `SUM(business_login_hours) > 0.5`. | `store:metric.porter.map` `calculation_logic`; `repo@20f6416:…#L439` | **verified** |
 | **B-072** | Store metrics carry a **freshness contract** — `metric.porter.map` is `data_latency: T+1`, `refresh_cadence: daily`. | `store:metric.porter.map` `meta.freshness` | **verified** |

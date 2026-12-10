@@ -820,3 +820,59 @@ lower than assumed, and that is now recorded rather than discovered later.
 **Not done, and why:** C6, C7, C9-C13 and B11 were outside the ruling (MED/LOW, not named). `G-111`
 needs a Snowflake aggregate on the pack's `cat` CTE, which depends on the sandbox `mbr_mapping_v2`
 (`T-073`); it was not run. **The gate was not re-run**, so WALKTHROUGH (step 8) stays blocked.
+
+### D-032 · 2026-12-10 · Re-gate result folded in — N1-N6, `G-111` closed, C7/B10/B11, email scrub
+
+**Re-gate (2026-12-10): PASS-WITH-FIXES.** All five HIGH findings of `GATE-2026-11-30.md` (C1-C5)
+are resolved by `D-031`; the re-gate raised **no new HIGH**. It raised six new findings (N1-N6), all
+fixed here, each checked against the cited line first. Record: `GATE-2026-11-30.md` §5.
+
+1. **N1 (MED)** — `metrics.md` `M-007` said `driver_id` appears in "414" models; `G-032` had already
+   corrected that to **401**. Now 401, citing `G-032`.
+2. **N2** — `G-081` next_action: restate a published May-2026 FF % figure only *once `G-030` is
+   ruled, and if the ruling changes it*. The old wording pre-empted `G-030` as C1 did.
+3. **N3** — `G-100` still called 119 "this KB's headline total". Annotated as superseded by **141**
+   (`metrics.md` §3, `D-031`). The 119 is kept, because `G-100`'s argument is about that figure.
+4. **N4** — `CONTEXT.md` routing row: `D-001..D-030` → `D-001..D-032`. One-token edit.
+5. **N5** — `M-004` confidence said the live implementation had "two competing definitions". `G-034`
+   records three formulas: two on card 28681 (one suppressed) and a third on `dash6248:MR018`. Reworded to match.
+6. **N6** — `T-022` cited `#L100` beside "written `UPPER(...)`", but `#L100` is the case-sensitive
+   form. Now cites `#L42` for `UPPER` and names `#L100` as the exception (`G-072`).
+
+**`G-111` closed — `G-070` is latent, not active.** A read-only Snowflake aggregate, run 2026-12-10
+by the orchestrating session, reproduced the pack's `cat` CTE (`LEFT JOIN
+dev_eldoria.sandbox.mbr_mapping_v2` plus the 10ft NCR/non-NCR `UNION ALL`). It compared
+`COUNT` vs `COUNT(DISTINCT)` of status-4 `unique_id` per month × category × distance. Result: **51
+groups (May–Jul 2026), 0 differ.** So `§6` and `§3`/`§3a` agree on every current number; the missing
+`DISTINCT` stays recorded as a latent defect. **Caveat:** `mbr_mapping_v2` is a sandbox table with no
+refresh contract (`T-073`), so the result holds for that window only. Updated in place: `G-070`,
+`G-111` (struck through, + `## Closed` row), `metrics.md` `M-006` and the §4 conflict row,
+`CONTEXT.md` `M-006` row. Gap tally recounted by script: **69 · 2 closed · 16 BLOCKED · 44 OPEN · 7**.
+
+**Cheap open MEDs folded in, each verified against `hcv_metrics_queries.md` first:**
+- **C7** — `M-001`'s migration said pack and store "agree", while `M-002` says the store drops every
+  SO-only unit. `M-001` now says they agree on the concept, not the population, and its **Cost** line
+  carries the SO-only share (`M-002`, `G-030`).
+- **B10 residual** — `M-002`'s grain line named `§6` as emitting the count. `§6` computes
+  `total_placed` at `#L511` but outputs only ratios (`#L522-L524`). Now: emitted at `#L179`/`#L226`.
+- **B11** — (a) unmarked elisions marked with `...`: `M-008` (JOINs, upper date bound and
+  vehicle filter omitted from `#L86-L101`) and `M-001` (`orders_allocated` line omitted from
+  `#L170-L172`). (b) `COALESCE(order_status, 5)` recounted: **11 in SQL** (`#L43` and 10 further) plus
+  the header prose at `#L9`. Fixed in `CONTEXT.md` L65, `T-002`, `G-004`. (c) `G-007`: pack `§5`
+  applies **both** `level0_mapping` (`#L435`) and `vehicle_mapping` (`#L437`). (d) `M-008`'s "different
+  window bounds": `<= '2026-07-31'` on a date and `< '2026-08-01'` are the same window, so it now says so.
+
+**Email scrub (public repo).** `akshayjain00/selfserve_data` is public. Every named-employee work
+address and `name@` handle in `hcv-selfserve/kb/*.md` was replaced with a bracketed role label that
+keeps who owns what: **47 replacements** (metrics 25, GAPS 19, business 2, dashboards 1). Labels:
+`[OLC metric owner]`, `[OLC metric-store approver]`, `[LFC data-analytics alias]`,
+`[allocation-domain owner]`, `[allocation co-owner 1/2]`, `[HCV analytics owner]`,
+`[PLC partner-metrics owner]`, `[Finance-MIS owner 1/2]`, `[Finance-analytics alias]`,
+`[Finance-MIS approver]`. The mapping lives in the internal directory, not here.
+- ⚠️ **The addresses remain in git history.** Removing them needs a history rewrite and a
+  force-push. That is the owner's call and was not done.
+- ⚠️ **This file still holds 7 addresses** (in `D-029`/`D-030` and earlier). They were not edited
+  because `DECISIONS.md` is append-only. Scrubbing them is the same owner call.
+
+**Left open, listed in BOARD with recommended defaults:** C6, C9, C10, C11, C12, C13.
+`derive.py --check` in sync; `CONTEXT.md` 150/150 (no lines added; edits were in place).
